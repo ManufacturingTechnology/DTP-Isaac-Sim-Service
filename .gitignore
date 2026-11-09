@@ -1,12 +1,18 @@
 # Claude Code: shared machinery (.claude/settings.json, skills/, hooks/) is committed;
 # only machine-local settings and per-session markers are ignored. The agent knowledge
-# base lives in docs/src/Agents/ (tracked). See AGENTS.md.
+# base lives in docs/agents/ (tracked). See AGENTS.md.
 .claude/settings.local.json
 # Local denylist for .github/scripts/check-content.py: the terms themselves are confidential.
 .claude/confidential-terms.txt
 .claude/.flush/
 .claude/docs/
 dist/
+
+# Non-promoted work (ADR-0017, ADR-0045): the local docs playground, and the root working folder for agents'
+# non-doc files (probes, prototypes, harnesses, downloads); only its README is tracked.
+docs/scratch/
+working/*
+!working/README.md
 
 # Python venvs, named per OS (ADR-0029); each subproject's .gitignore also keeps its pre-ADR-0029 names
 venv-linux/
@@ -17,3 +23,13 @@ venv-windows-test/
 # Python bytecode caches (they embed the absolute path of the machine that compiled them)
 __pycache__/
 *.py[cod]
+
+# Caches and outputs of the code-quality tools (root `make quality`; Extension Development > Code Quality)
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+# Generated for deptry from the coprocessor's dynamic dependencies (.github/scripts/quality.py)
+iscp/.deptry-pyproject.toml

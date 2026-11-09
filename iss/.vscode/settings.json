@@ -1,0 +1,10 @@
+{
+    "editor.rulers": [120],
+    "python.languageServer": "Pylance",
+    // The per-OS venvs (ADR-0029) that `make dev` / `dev.bat` create: named here for the Python Environments
+    // extension, whose default search finds only folders named `.venv`; no interpreter path is pinned.
+    "python-envs.workspaceSearchPaths": ["venv-linux", "venv-windows"],
+
+    "git.openRepositoryInParentFolders": "always",
+    "git.autoRepositoryDetection": true
+}

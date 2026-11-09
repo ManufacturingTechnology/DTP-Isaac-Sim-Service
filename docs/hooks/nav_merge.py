@@ -12,24 +12,35 @@ Pruning in ``on_config`` cannot work — the entries do not exist yet.
 
 Why ``nav_exclude`` rather than writing the nav out longhand: far fewer pages need
 excluding than including, so include-by-default with exclude-by-exception is much
-less maintenance — adding a folder under ``Agents/`` then needs no config change at all.
+less maintenance — adding a folder under ``agents/`` then needs no config change at all.
 
-One-way link rule: user docs must never link into ``Agents/`` (the agent knowledge base),
-because the public build excludes it and the link would be broken there. Agent pages may
-link to user docs. ``on_page_markdown`` warns on any violation, in both builds; run
-``mkdocs build --strict`` to make the warning fail the build.
+A nav entry that names a directory holding no page (``include_dir_to_nav`` left it as a bare
+directory path) is dropped in ``on_files`` too: the developer build's ``Scratch Docs`` is
+empty in a clone, and MkDocs would otherwise warn about a nav entry it cannot find.
+
+One-way link rule: user docs (``docs/public/``) must never link into the agent knowledge base
+(``docs/agents/``, staged as ``Agent Docs/`` in the developer build) or the working docs
+(``docs/scratch/``, ``Scratch Docs/``): the public build does not contain them, so the link
+would be broken there (and it is physically outside ``docs_dir``, so MkDocs' own link
+validation fails it as well). Agent pages may link to user docs. ``on_page_markdown`` warns on
+any violation, in both builds, with a message that names the rule; run ``mkdocs build --strict``
+to make the warning fail the build.
 """
 
 import logging
+import os
 import re
 
 from mkdocs.plugins import event_priority
 
 log = logging.getLogger("mkdocs.hooks.nav_merge")
 
-# A markdown link or image target that resolves into the Agents/ tree: ](Agents/...),
-# ](../Agents/...), ](../../Agents/...), with or without a leading ./
-_AI_LINK = re.compile(r"\]\(\s*(?:\./)?(?:\.\./)*Agents/")
+# A markdown link or image target that resolves into the knowledge base or the working docs, by the source folder
+# name (agents/, scratch/: from public/ that is ](../agents/...)) or by the staged name (Agent Docs/, Scratch Docs/),
+# with any number of leading ../ and an optional ./
+_AI_LINK = re.compile(r"\]\(\s*(?:\./)?(?:\.\./)*(?:agents/|scratch/|Agent%20Docs/|Agent Docs/|Scratch%20Docs/|Scratch Docs/)")
+# The staged folders of the developer build (hooks/dev_stage.py): pages under them are not user docs.
+_NON_PUBLIC = ("Agent Docs/", "Scratch Docs/")
 
 # Absolute, user-specific paths (privacy): Windows and WSL user folders, Linux and macOS home folders.
 _ABS_PATH = re.compile(r"[A-Za-z]:[\\/]Users[\\/]|/(?:home|Users)/[^/\s]+/|/mnt/[a-z]/Users/", re.I)
@@ -110,20 +121,36 @@ def _prune(items, prefixes):
     return kept
 
 
+def _drop_empty_dirs(items, docs_dir):
+    """Drop entries that still name a directory: include_dir_to_nav expands a directory into its pages and leaves
+    one with no page as it was, which MkDocs then reports as a nav entry it cannot find."""
+    kept = []
+    for item in items:
+        if isinstance(item, dict):
+            (title, value), = item.items()
+            if isinstance(value, str) and os.path.isdir(os.path.join(docs_dir, value)):
+                log.info(f"nav: dropping '{title}': {value}/ holds no page")
+                continue
+        kept.append(item)
+    return kept
+
+
 @event_priority(-100)      # must run AFTER include_dir_to_nav's on_files
 def on_files(files, config, **kwargs):
     prefixes = _excluded_prefixes(config)
     if prefixes and config.nav:
         config.nav[:] = _prune(config.nav, prefixes)
+    if config.nav:
+        config.nav[:] = _drop_empty_dirs(config.nav, config.docs_dir)
     return files
 
 
 # --------------------------------------------------------------- one-way links
 def on_page_markdown(markdown, page, **kwargs):
     src = page.file.src_uri.replace("\\", "/")
-    if not src.startswith("Agents/") and _AI_LINK.search(markdown):
-        log.warning(f"{src}: user docs must not link into Agents/ (the agent knowledge base is "
-                    f"excluded from the public build); move the content or drop the link")
+    if not src.startswith(_NON_PUBLIC) and _AI_LINK.search(markdown):
+        log.warning(f"{src}: user docs must not link into docs/agents/ or docs/scratch/ (the agent knowledge base "
+                    f"and the working docs are not in the public build); move the content or drop the link")
     if _ABS_PATH.search(markdown):
         log.warning(f"{src}: contains an absolute, user-specific path; use a repo-relative path "
                     f"(privacy rule, see AGENTS.md)")

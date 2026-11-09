@@ -1,0 +1,13 @@
+{
+    // One VS Code window for every subproject (File > Open Workspace from File) (ADR-0041; Extension Development > Repository Structure, "VS Code").
+    // Each folder's own .vscode/settings.json still applies inside it (Pylance's python.analysis.* settings are
+    // folder-scoped), so opening a subproject alone works the same. Nothing machine-specific belongs here.
+    "folders": [
+        { "path": "../iss" },
+        { "path": "../iscp" },
+        { "path": "../ise" },
+        { "path": "../docs" },
+        { "path": "../container" }
+    ],
+    "settings": {}
+}

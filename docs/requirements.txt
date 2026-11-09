@@ -1,5 +1,42 @@
+# The docs build tooling, fully pinned (the direct dependencies and everything they pull in), so a build never picks
+# up a newer sub-dependency on its own; the makefile and dev.bat install exactly this (no `-U`). To upgrade: bump the
+# direct dependencies below, reinstall into a fresh venv, run `pip freeze`, and replace the pins. Pinned 2026-11-03
+# from the docs venv that builds the site. Shipped theme assets: THIRD-PARTY-NOTICES.md.
+
+# Direct dependencies
 mkdocs==1.6.1
 mkdocs-include-dir-to-nav==1.2.0
 mkdocs-material==9.5.49
 mkdocs-material-extensions==1.3.1
 mkdocs-include-markdown-plugin==7.1.2
+
+# Their dependencies
+babel==2.18.0
+bracex==3.2
+certifi==2026.10.23
+charset-normalizer==3.5.2
+click==8.5.0
+colorama==0.4.6
+ghp-import==2.1.0
+idna==3.20
+Jinja2==3.1.6
+Markdown==3.11.2
+MarkupSafe==3.0.4
+mergedeep==1.3.4
+mkdocs-get-deps==0.2.2
+packaging==26.3
+paginate==0.5.7
+pathspec==1.1.1
+platformdirs==4.14.0
+Pygments==2.21.0
+pymdown-extensions==10.21.3
+python-dateutil==3.0.0
+PyYAML==6.0.3
+pyyaml_env_tag==1.1
+regex==2026.9.29
+requests==2.34.2
+six==1.17.0
+tzdata==2026.6
+urllib3==2.8.0
+watchdog==6.0.0
+wcmatch==11.2

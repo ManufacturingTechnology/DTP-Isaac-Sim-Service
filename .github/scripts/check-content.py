@@ -158,7 +158,7 @@ def check_hook():
     repo = Path(top).resolve()
     rel = path.relative_to(repo).as_posix()
     if git("check-ignore", "-q", "--no-index", rel, cwd=repo).returncode == 0:
-        return 0  # gitignored (docs/src/Agents/Scratch/, local settings): private material may live there
+        return 0  # gitignored (docs/scratch/, local settings): private material may live there
     if repo != ROOT:
         rel = f"{repo.name}/{rel}"  # EXEMPT and ALLOW hold paths of this repository only
     texts = [tool_input.get(key) for key in ("content", "new_string", "new_source")]
@@ -170,7 +170,7 @@ def check_hook():
     print(f"Blocked by the content check: this write would put confidential or NVIDIA-owned material into the "
           f"tracked file {rel}:", file=sys.stderr)
     report([(rel, *f) for f in findings])
-    print("Don't write it to a tracked file. Keep private material in docs/src/Agents/Scratch/ (gitignored) or write "
+    print("Don't write it to a tracked file. Keep private material in docs/scratch/ (gitignored) or write "
           "only a generalized conclusion without names, formats, or quotes (AGENTS.md, 'Vendor-confidential material "
           "stays out'). If you believe it's a false positive, stop and ask the user; a reviewed exception goes into "
           "ALLOW in .github/scripts/check-content.py.", file=sys.stderr)

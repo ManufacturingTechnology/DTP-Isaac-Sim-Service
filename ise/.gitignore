@@ -1,0 +1,26 @@
+__pycache__/
+.claude/
+/.vscode/settings.json
+
+# symlink to isaac sim application directory
+/isaac-sim
+
+# Output build files
+dist/
+# The wheel cache of the coprocessor bundles (build/wheels/<os>-<arch>/), kept by `clean`, removed by `distclean`
+/build/
+
+# Installed by the build (the prebundled packages and the lib wheel) or linked by dev (the lib's source)
+exts/amt.dtp.ise/pip_prebundle/
+# The coprocessor (a copy of its wheel and scripts in a build, a link to iscp/ in dev) and the built docs site
+exts/amt.dtp.ise/coprocessor
+exts/amt.dtp.ise/coprocessor/
+exts/amt.dtp.ise/docs/
+
+# Rendered from the environment record (config/isaac-sim.toml, tracked) by the build and the test venvs
+exts/amt.dtp.ise/config/isaac-constraints.txt
+
+# Copied from the repo root during a build
+exts/amt.dtp.ise/LICENSE.TXT
+exts/amt.dtp.ise/NOTICE
+exts/amt.dtp.ise/THIRD-PARTY-NOTICES.md

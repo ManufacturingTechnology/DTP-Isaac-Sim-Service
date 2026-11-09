@@ -3,7 +3,7 @@ name: Release
 # Fires on EVERY push to release/* — see CONTRIBUTING.md → Triggering a release.
 #
 # THERE IS DELIBERATELY NO `paths:` FILTER. It used to be
-# `paths: ['extension/exts/amt.dtp.ise/config/extension.toml']`, which made a
+# `paths: ['ise/exts/amt.dtp.ise/config/extension.toml']`, which made a
 # merge into a release branch a SILENT no-op whenever the version had not
 # changed: GitHub evaluates a push's paths filter against a TWO-DOT diff of the
 # push's before/after SHAs, so merging main into release/0.1 while both tips

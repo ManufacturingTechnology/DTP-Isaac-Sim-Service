@@ -95,8 +95,8 @@ jobs:
 
   test:
     # REQUIRED. `make test` builds the lib and co-processor wheels and runs
-    # lib/tests and coprocessor/tests against them in throwaway venvs; see the
-    # root makefile.
+    # iss/tests and iscp/tests against them in throwaway venvs (the
+    # co-processor's with the lib wheel it depends on); see the root makefile.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -108,9 +108,10 @@ jobs:
 
   build-linux:
     # The build is a SHARED composite action, identical to the one release.yml
-    # runs — see .github/actions/build-linux/action.yml for why. It ends having
-    # already asserted every dist/ artifact exists, so the gate needs nothing
-    # after it; only release.yml adds the upload.
+    # runs — see .github/actions/build-linux/action.yml for why. It runs
+    # `make build`, asserts every dist/ artifact exists, then `make check` (the
+    # license check, the content check, `mkdocs build --strict`), so the gate
+    # needs nothing after it; only release.yml adds the upload.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

@@ -1,8 +1,9 @@
 name: Build the ISS artifacts (Linux)
 description: >
-  The complete Linux build — `make` plus the assertion that every shipped
-  artifact actually landed in dist/. Shared verbatim by the PR gate (ci.yml) and
-  the release workflow (release.yml).
+  The complete Linux build — `make build` plus the assertion that every shipped
+  artifact actually landed in dist/, then `make check` (the license check, the
+  content check and a strict docs build). Shared verbatim by the PR gate
+  (ci.yml) and the release workflow (release.yml).
 
 # WHY THIS IS A COMPOSITE ACTION AND NOT TWO COPIES OF THE STEPS
 #     These steps used to be duplicated: four identical steps, 32 lines of YAML,
@@ -30,23 +31,45 @@ runs:
         python-version: '3.12'
 
     - name: Build with make
+      # `make build`, not `make`: the root's default target is build + check,
+      # and the check is its own step below, so a failure says which it was.
       shell: bash
-      run: make
+      run: make build
 
     - name: Verify build artifacts were produced
       # `make` emits the final, version-stamped artifacts straight into dist/.
-      # Assert all three are there rather than trusting make's exit status: a
-      # sub-makefile that silently produces nothing still exits 0.
+      # Assert the COMPLETE list is there, and nothing else, rather than
+      # trusting make's exit status: a sub-makefile that silently produces
+      # nothing still exits 0, and the release workflow uploads everything in
+      # dist/, so this list is the allowlist (build spec B3): one extension zip
+      # per platform the environment record ships for, the unbundled extension
+      # zip, the docs zip, the lib wheel and the coprocessor wheel. The version
+      # and the platform list come from their one readers, never retyped here.
       shell: bash
       run: |
         set -euo pipefail
         shopt -s nullglob
-        ext=(dist/amt_dtp_ise-*.zip)
-        docs=(dist/amt_dtp_ise_docs-*.zip)
-        whl=(dist/*.whl)
+        version=$(bash .github/scripts/read-version.sh)
+        platforms=$(python3 .github/scripts/isaac-record.py --platforms)
         fail=0
-        [ ${#ext[@]}  -gt 0 ] || { echo "::error::no dist/amt_dtp_ise-*.zip produced"; fail=1; }
-        [ ${#docs[@]} -gt 0 ] || { echo "::error::no dist/amt_dtp_ise_docs-*.zip produced"; fail=1; }
-        [ ${#whl[@]}  -gt 0 ] || { echo "::error::no dist/*.whl produced"; fail=1; }
+        expected=0
+        for p in $platforms; do
+          expected=$((expected + 1))
+          [ -f "dist/amt_dtp_ise-$version-$p.zip" ] || { echo "::error::no dist/amt_dtp_ise-$version-$p.zip produced (the $p platform zip)"; fail=1; }
+        done
+        expected=$((expected + 4))
+        [ -f "dist/amt_dtp_ise-$version.zip" ] || { echo "::error::no dist/amt_dtp_ise-$version.zip produced (the unbundled extension zip)"; fail=1; }
+        [ -f "dist/amt_dtp_ise_docs-$version.zip" ] || { echo "::error::no dist/amt_dtp_ise_docs-$version.zip produced"; fail=1; }
+        iss=(dist/amt_dtp_iss-*.whl)
+        iscp=(dist/amt_dtp_iscp-*.whl)
+        [ ${#iss[@]}  -eq 1 ] || { echo "::error::expected exactly one dist/amt_dtp_iss-*.whl, found ${#iss[@]}"; fail=1; }
+        [ ${#iscp[@]} -eq 1 ] || { echo "::error::expected exactly one dist/amt_dtp_iscp-*.whl, found ${#iscp[@]}"; fail=1; }
+        all=(dist/*)
+        [ ${#all[@]} -eq $expected ] || { echo "::error::dist/ holds ${#all[@]} files, expected exactly $expected (the release uploads everything in it)"; fail=1; }
         echo "dist/ contents:"; ls -la dist/
         exit $fail
+
+    - name: Check (licenses, content, strict docs build)
+      # The same `make check` a developer runs; see the root makefile.
+      shell: bash
+      run: make check

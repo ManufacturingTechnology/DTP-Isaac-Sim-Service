@@ -19,7 +19,7 @@
 set -uo pipefail
 
 ROOT="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
-FILE="$ROOT/extension/exts/amt.dtp.ise/config/extension.toml"
+FILE="$ROOT/ise/exts/amt.dtp.ise/config/extension.toml"
 
 die() { echo "::error::$1" >&2; exit 1; }
 

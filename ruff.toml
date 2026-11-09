@@ -1,0 +1,64 @@
+# Ruff (lint and format) for the three code trees: the lib (iss/), the coprocessor (iscp/) and the extension
+# (ise/exts/amt.dtp.ise/amt). ONE configuration at the root: ruff finds it upward from any file, and neither
+# subproject's pyproject.toml carries a [tool.ruff] section (one there would take precedence for its tree).
+#
+# NOT ENFORCED (ADR-0046, the user, 2026-11-04): `make quality` reports, `make quality-ruff` fails on findings, and
+# `QUALITY_ENFORCE=ruff` adds it to `make check`; enabling it means fixing its findings first. The rule set is
+# conservative on purpose and changes when the coding-style spec is confirmed (a local draft in docs/scratch/style/;
+# its §6 proposes what to turn on and off, and the `ignore` list below records the rules it says must stay off, so
+# the open style decisions are visible here). Docs: Extension Development > Code Quality.
+
+line-length = 120        # the editor rulers in ise/.vscode/settings.template.json
+target-version = "py311" # the lib's and the coprocessor's requires-python (iss/pyproject.toml, iscp/pyproject.toml); the
+                         # extension (Isaac Sim's Python, 3.12) runs newer, and the lowest common version keeps one rule set
+
+# Mostly gitignored already (ruff respects .gitignore), listed so a checkout without git behaves the same: the Isaac
+# Sim link, the lib installed into the extension, the coprocessor bundles, the venvs, generated and local folders.
+extend-exclude = [
+    "ise/isaac-sim",
+    "ise/exts/amt.dtp.ise/pip_prebundle",
+    "ise/exts/amt.dtp.ise/coprocessor",
+    "ise/build",
+    "venv-*",
+    "docs/.dev",
+    "docs/scratch",
+    "working",
+]
+
+[lint]
+# Selected: pycodestyle (E, W), pyflakes (F), isort (I), pyupgrade (UP), bugbear (B); and from the style draft §6 the
+# rules it says are safe: pep8-naming (N), the two annotation rules it keeps (ANN001 arguments, ANN201 return type of
+# a public function), no print in library code (T201; see per-file-ignores) and double quotes (Q).
+select = ["E", "F", "W", "I", "UP", "B", "N", "ANN001", "ANN201", "T201", "Q"]
+
+# Off, each with its reason (the style draft §6 and §2; "open" = a decision the user has not confirmed yet).
+ignore = [
+    "TRY002", # raise Exception(...): the user's code does it on purpose (draft §2.8); not selected, recorded as off
+    "TRY003", # long messages in the raise: the "<name> must be ..." messages are the practice (draft §2.8)
+    "BLE001", # blind `except Exception`: deliberate around Isaac Sim calls and in servers (draft §2.8)
+    "D1",     # missing docstrings (D100-D107): docstrings are not required everywhere (draft §2.4, open)
+    "ERA001", # commented-out code: kept in place in the user's files (draft §2.4, open)
+    "UP006",  # `List[int]` -> `list[int]`: the typing-module spellings stay until §2.5 is decided (open)
+    "UP035",  # `from typing import List`: the import side of UP006, the same decision (open)
+    "UP007",  # `Union[X, Y]` -> `X | Y`: the same decision (draft §2.5, open)
+    "UP045",  # `Optional[X]` -> `X | None`: split out of UP007 by ruff (0.12+), the same decision (open)
+    "A002",   # argument names shadowing builtins (`id`, `type`): allowed by the draft §2.3; recorded as off
+    "W191",   # tab indentation: the formatter owns indentation (ruff warns when both are on)
+]
+# Kept ON although the draft marks them open (❓): I001 (import order) and F403/F405 (star imports); the baseline
+# counts show their weight, and they leave this list when the style spec is confirmed.
+
+[lint.isort]
+known-first-party = ["amt"]
+
+[lint.per-file-ignores]
+# Tests: no annotation or print rules, and fixtures under iss/tests/ast*, env1 are test data
+"**/tests/**" = ["ANN001", "ANN201", "T201"]
+# The no-print rule covers the lib and the extension (draft §6); the coprocessor logs through the lib but prints at
+# its CLI, and scripts print by design
+"iscp/**" = ["T201"]
+"**/setup.py" = ["T201"]
+
+[format]
+quote-style = "double"
+line-ending = "lf"

@@ -1,0 +1,170 @@
+# What the bundled wheels' metadata does NOT say: the native libraries compiled or copied into the coprocessor's
+# wheels, with their licenses and the attribution lines their licenses ask for. The build's notices generator
+# (.github/scripts/generate-notices.py, run by `make` in ise/) merges this file with the per-platform bundle closures
+# (the wheels' METADATA under exts/amt.dtp.ise/coprocessor/site-<os>-<arch>/) into the shipped
+# exts/amt.dtp.ise/THIRD-PARTY-NOTICES.md; `make check` fails when an entry here names a package that is not in any
+# bundle, or when the shipped notices don't name every entry. Build spec docs/agents/Specs/repository-and-build.md
+# §7.4 (the license review of the bundle, with sources), ADR-0037, ADR-0040 P2.
+#
+# Every entry was verified against the wheels downloaded on 2026-11-03 for Isaac Sim's Python (the record's
+# `isaac_sim.python`): the `.libs/` folders and DLLs inside each wheel, and each wheel's own license file. Re-verify
+# when a pin in iscp/setup.py changes a package that appears here (`make` prints the closure; the probe is a listing
+# of the wheel with zipfile).
+#
+# [[native]]: a library inside a wheel. `package` is the distribution that carries it (as pip names it); `platforms`
+# the bundles that contain it (the file is absent from the others); `files` the path pattern inside the bundle;
+# `license` as the library's own license file states it; `text` says where the license text travels.
+# [[credit]]: an attribution the notices must print verbatim (a license's credit clause, a redistribution term).
+
+[[native]]
+package = "numpy"
+library = "OpenBLAS, with LAPACK"
+license = "BSD-3-Clause (LAPACK: BSD-3-Clause-Open-MPI)"
+platforms = ["linux-x86_64", "windows-x86_64", "linux-aarch64"]
+files = "numpy.libs/libscipy_openblas64_*"
+text = "numpy's LICENSE.txt enumerates it and includes the license text"
+source = "https://github.com/OpenMathLib/OpenBLAS"
+
+[[native]]
+package = "numpy"
+library = "GCC runtime library (libgfortran)"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+platforms = ["linux-x86_64", "windows-x86_64", "linux-aarch64"]
+files = "numpy.libs/libgfortran* (Linux: a separate shared library; Windows: linked into numpy.libs/libscipy_openblas64_*.dll)"
+text = "numpy's LICENSE.txt enumerates it and includes the GCC Runtime Library Exception"
+source = "https://gcc.gnu.org/"
+
+[[native]]
+package = "numpy"
+library = "libquadmath"
+license = "LGPL-2.1-or-later"
+platforms = ["linux-x86_64"]
+files = "numpy.libs/libquadmath* (a separate, replaceable shared library)"
+text = "numpy's LICENSE.txt enumerates it and includes the LGPL-2.1 text"
+source = "https://gcc.gnu.org/"
+
+[[native]]
+package = "numpy"
+library = "Microsoft Visual C++ runtime (msvcp140.dll)"
+license = "Proprietary; redistributable unmodified under Microsoft's Distributable Code terms (see the credit below)"
+platforms = ["windows-x86_64"]
+files = "numpy.libs/msvcp140-*.dll (placed by delvewheel when the wheel was repaired: numpy's DELVEWHEEL file)"
+text = "not in numpy's license file; the terms are Microsoft's, linked below"
+source = "https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution"
+
+[[native]]
+package = "scipy"
+library = "OpenBLAS, with LAPACK"
+license = "BSD-3-Clause (LAPACK: BSD-3-Clause-Open-MPI)"
+platforms = ["linux-x86_64", "windows-x86_64", "linux-aarch64"]
+files = "scipy.libs/libscipy_openblas*"
+text = "scipy's LICENSE.txt enumerates it and includes the license text"
+source = "https://github.com/OpenMathLib/OpenBLAS"
+
+[[native]]
+package = "scipy"
+library = "GCC runtime library (libgfortran)"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+platforms = ["linux-x86_64", "linux-aarch64"]
+files = "scipy.libs/libgfortran* (separate shared libraries)"
+text = "scipy's LICENSE.txt enumerates it and includes the GCC Runtime Library Exception"
+source = "https://gcc.gnu.org/"
+
+[[native]]
+package = "scipy"
+library = "libquadmath"
+license = "LGPL-2.1-or-later"
+platforms = ["linux-x86_64"]
+files = "scipy.libs/libquadmath* (separate, replaceable shared libraries)"
+text = "scipy's LICENSE.txt enumerates it and includes the LGPL-2.1 text"
+source = "https://gcc.gnu.org/"
+
+[[native]]
+package = "pillow"
+library = "FreeType"
+license = "FTL (the FreeType Project License)"
+platforms = ["linux-x86_64", "linux-aarch64"]
+files = "pillow.libs/libfreetype*"
+text = "pillow's LICENSE includes the FreeType Project License; its credit clause is met by the credit below"
+source = "https://freetype.org/"
+
+[[native]]
+package = "pillow"
+library = "HarfBuzz"
+license = "MIT (Old MIT)"
+platforms = ["linux-x86_64", "linux-aarch64"]
+files = "pillow.libs/libharfbuzz*"
+text = "pillow's LICENSE includes it"
+source = "https://github.com/harfbuzz/harfbuzz"
+
+[[native]]
+package = "pillow"
+library = "libjpeg-turbo, libtiff, libwebp (with libsharpyuv, libwebpdemux, libwebpmux), libpng, OpenJPEG, Little-CMS (lcms2), Brotli, zstd, XZ Utils (liblzma), libavif (with dav1d and libyuv), libxcb and libXau"
+license = "each library's own permissive license (IJG, libtiff, BSD-3-Clause, PNG Reference Library License, BSD-2-Clause, MIT, BSD, 0BSD / public domain, X11), as enumerated in pillow's LICENSE"
+platforms = ["linux-x86_64", "linux-aarch64"]
+files = "pillow.libs/*"
+text = "pillow's LICENSE includes every library's license text"
+source = "https://github.com/python-pillow/Pillow"
+
+[[native]]
+package = "manifold3d"
+library = "Clipper2"
+license = "BSL-1.0"
+platforms = ["linux-x86_64", "windows-x86_64", "linux-aarch64"]
+files = "statically linked into manifold3d's extension module"
+text = "the Boost Software License asks for its text only with source distributions; attribution below"
+source = "https://github.com/AngusJohnson/Clipper2"
+
+[[native]]
+package = "manifold3d"
+library = "oneTBB (oneAPI Threading Building Blocks)"
+license = "Apache-2.0"
+platforms = ["linux-x86_64", "windows-x86_64", "linux-aarch64"]
+files = "statically linked into manifold3d's extension module"
+text = "manifold3d's LICENSE is the same Apache-2.0 text; attribution below"
+source = "https://github.com/uxlfoundation/oneTBB"
+
+[[native]]
+package = "manifold3d"
+library = "nanobind"
+license = "BSD-3-Clause"
+platforms = ["linux-x86_64", "windows-x86_64", "linux-aarch64"]
+files = "statically linked into manifold3d's extension module"
+text = "its binary-redistribution clause asks for the notice in the documentation: the attribution below"
+source = "https://github.com/wjakob/nanobind"
+
+[[native]]
+package = "manifold3d"
+library = "Microsoft Visual C++ runtime (msvcp140.dll)"
+license = "Proprietary; redistributable unmodified under Microsoft's Distributable Code terms (see the credit below)"
+platforms = ["windows-x86_64"]
+files = "msvcp140-*.dll next to the extension module (placed by delvewheel: manifold3d's DELVEWHEEL file)"
+text = "not in manifold3d's license file; the terms are Microsoft's, linked below"
+source = "https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution"
+
+# Attribution lines, printed verbatim in the notices.
+
+[[credit]]
+name = "FreeType"
+text = "Portions of this software are copyright © The FreeType Project (www.freetype.org). All rights reserved."
+why = "The FreeType Project License, clause 2 (redistribution in binary form), as included in pillow's LICENSE; https://freetype.org/license.html"
+
+[[credit]]
+name = "nanobind"
+text = "This product includes nanobind, Copyright (c) 2022 Wenzel Jakob, licensed under the BSD 3-Clause License (https://github.com/wjakob/nanobind/blob/master/LICENSE); redistributions in binary form must reproduce its copyright notice, conditions and disclaimer in the documentation or other materials provided with the distribution."
+why = "BSD-3-Clause, clause 2, for a library statically linked into manifold3d"
+
+[[credit]]
+name = "Clipper2"
+text = "This product includes Clipper2, Copyright (c) 2010-2024 Angus Johnson, licensed under the Boost Software License 1.0 (https://github.com/AngusJohnson/Clipper2/blob/main/LICENSE)."
+why = "Boost Software License 1.0 (no obligation for object code; stated for completeness), for a library statically linked into manifold3d"
+
+[[credit]]
+name = "oneTBB"
+text = "This product includes oneAPI Threading Building Blocks (oneTBB), Copyright (c) 2005-2024 Intel Corporation, licensed under the Apache License 2.0 (https://github.com/uxlfoundation/oneTBB/blob/master/LICENSE.txt)."
+why = "Apache-2.0 attribution, for a library statically linked into manifold3d"
+
+[[credit]]
+name = "Microsoft Visual C++ runtime"
+text = "The Windows bundle contains msvcp140.dll, a Microsoft Visual C++ runtime library, inside the numpy and manifold3d wheels (copied there, unmodified, by their maintainers' wheel-repair step). It is proprietary Microsoft software, not open source, distributed with this product unmodified under the Distributable Code terms of the Visual Studio 2022 license (https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution; https://learn.microsoft.com/en-us/cpp/windows/redistributing-visual-cpp-files). It is subject to Microsoft's license terms, not to the Apache License 2.0."
+why = "Microsoft's Distributable Code terms; the REVIEWED_NATIVE entry in .github/scripts/check-licenses.py"

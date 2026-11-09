@@ -1,5 +1,9 @@
+# Both build args come from the Isaac Sim environment record through container/.env (written by `make` from
+# ise/exts/amt.dtp.ise/config/isaac-sim.toml): the base image's tag, and the major.minor line that names Isaac Sim's
+# per-user config folder and its asset root. No defaults: the record is the one place the version is stated.
 ARG ISAAC_SIM_VERSION
-FROM nvcr.io/nvidia/isaac-sim:${ISAAC_SIM_VERSION:-5.1.0}
+FROM nvcr.io/nvidia/isaac-sim:${ISAAC_SIM_VERSION}
+ARG ISAAC_SIM_LINE
 
 # Temporarily set to root for permission to install packages
 USER 0:0
@@ -16,7 +20,9 @@ RUN apt update \
   && apt clean autoclean \
   && rm -rf /var/lib/apt/lists/*
 
-# Install extensions
+# Install the extension: the one zip in exts/ (put there by container/makefile) unpacks to
+# /isaac-sim/exts/amt.dtp.ise-<version>/ (the folder carries the version, ADR-0044; Kit takes the version from the
+# extension.toml inside it). It is enabled in the Extension Manager, as on a desktop install (docs: Deploy).
 COPY exts/* /isaac-sim/exts/
 RUN cd /isaac-sim/exts \
   && unzip *.zip \
@@ -58,7 +64,7 @@ RUN \
   && mkdir -p /isaac-sim/.nvidia-omniverse/config \
   && mkdir -p /isaac-sim/.local/share/ov/data \
   && mkdir -p /isaac-sim/.local/share/ov/pkg \
-  && mkdir -p "/isaac-sim/.local/share/ov/data/Kit/Isaac-Sim Streaming/5.1/" \
+  && mkdir -p "/isaac-sim/.local/share/ov/data/Kit/Isaac-Sim Streaming/${ISAAC_SIM_LINE}/" \
   && mkdir -p /files \
   && chown -R 1234:1234 /isaac-sim/.cache \
   && chown -R 1234:1234 /isaac-sim/.nv \
@@ -69,8 +75,10 @@ RUN \
 # Revert back to default isaac-sim user
 USER 1234:1234
 
-# Copy Configuration
-COPY ["user.config.json", "/isaac-sim/.local/share/ov/data/Kit/Isaac-Sim Streaming/5.1/"]
+# Copy Configuration into the version line's config folder, and fill in the asset root's version line (the file
+# carries the placeholder @ISAAC_SIM_LINE@ so that no tracked file states an Isaac Sim version)
+COPY --chown=1234:1234 ["user.config.json", "/isaac-sim/.local/share/ov/data/Kit/Isaac-Sim Streaming/${ISAAC_SIM_LINE}/"]
+RUN sed -i "s|@ISAAC_SIM_LINE@|${ISAAC_SIM_LINE}|g" "/isaac-sim/.local/share/ov/data/Kit/Isaac-Sim Streaming/${ISAAC_SIM_LINE}/user.config.json"
 
 ENV AMT_DTP_ISE_CONFIG_PATH=/files/config.json
 #ENV ACCEPT_EULA=Y

@@ -1,6 +1,7 @@
 @ECHO off
 
-:: Remove the built site (like `make clean`). The venv is kept; distclean.bat removes it too.
+:: Remove the built site and the developer build's staging tree (like `make clean`). The venv is kept; distclean.bat
+:: removes it too.
 :: RD doesn't set ERRORLEVEL when it fails, so the removal is checked afterwards; and an `exit /b 1` inside the same
 :: block as a failed RD returns 0 to `cmd /c`, so a failure is flagged and exits after it.
 
@@ -8,13 +9,15 @@
 cd /d "%~dp0"
 
 set FAILED=
-IF EXIST "dist" (
-    echo Removing docs dist...
-    RD /S /Q "dist"
-    IF EXIST "dist" ( set FAILED=1 ) ELSE ( echo Removed docs dist )
+FOR %%d IN (dist .dev) DO (
+    IF EXIST "%%d" (
+        echo Removing docs %%d...
+        RD /S /Q "%%d"
+        IF EXIST "%%d" ( set FAILED=1 ) ELSE ( echo Removed docs %%d )
+    )
 )
 IF DEFINED FAILED (
-    echo Error: Could not remove "dist" completely: a program still has something in it open. Close it and run this again.
+    echo Error: Could not remove "dist" or ".dev" completely: a program still has something in it open. Close it and run this again.
     IF "%~1"=="" pause
     exit /b 1
 )

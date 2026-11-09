@@ -1,0 +1,61 @@
+# Architecture contracts between the packages (import-linter: `lint-imports --config .importlinter` at the root;
+# `make quality-imports`). Two contracts, encoding the invariants the hand-written tests already check
+# (iss/tests/test_namespace.py: the lib imports nothing from Isaac Sim; iscp/tests/test_boundary.py: the coprocessor
+# imports from the lib only the engine-neutral domains, ADR-0032 / build spec C5), so that the same rule is stated
+# once in a form a tool can grow (layers, independence) when more packages arrive. The tests stay: they also check
+# what a contract cannot say (the bare `amt.dtp.iss` import, which a forbidden list cannot name without forbidding
+# every submodule). Not enforced yet (ADR-0046).
+#
+# Root packages: the lib, the coprocessor and the extension (named so that `amt.dtp.ise` can be a forbidden target:
+# import-linter refuses a subpackage of an external package there). `amt` and `amt.dtp` are PEP 420 namespace
+# packages; grimp accepts a namespace portion as a root package. The venv must hold the lib and the coprocessor
+# (iscp/venv-linux: both editable) and the extension folder must be on PYTHONPATH (`ise/exts/amt.dtp.ise`; grimp
+# parses its files, it never imports them, so Isaac Sim is not needed): .github/scripts/quality.py does both.
+
+[importlinter]
+root_packages =
+    amt.dtp.iss
+    amt.dtp.iscp
+    amt.dtp.ise
+include_external_packages = True
+
+# The lib is pure Python: nothing from Isaac Sim, nothing from the extension, nothing from the coprocessor (the
+# dependency direction is lib <- coprocessor <- extension). `ignore_imports` lists the two in-function `pxr`
+# imports the test allows (`pxr` is optional: inside Isaac Sim or with the `usd` extra); a contract sees every
+# import, module-level or not, so they are named here one by one (a new one is a finding to judge).
+[importlinter:contract:lib-is-pure-python]
+name = The lib (amt.dtp.iss) imports nothing from Isaac Sim, the extension or the coprocessor
+type = forbidden
+source_modules =
+    amt.dtp.iss
+forbidden_modules =
+    omni
+    isaacsim
+    pxr
+    carb
+    warp
+    amt.dtp.ise
+    amt.dtp.iscp
+ignore_imports =
+    amt.dtp.iss.control.transducer.models.pose -> pxr
+    amt.dtp.iss.packaging.validation -> pxr
+
+# The coprocessor's boundary is engine-neutral (ADR-0032): from the lib only `geometry`, `models`, `clients` and
+# `logging`; never `control`, `packaging` or `devices` (the lib's other domains; add a new domain here when one is
+# created, since a forbidden list is the only way import-linter can state an allow-list); nothing from Isaac Sim
+# and nothing from the extension.
+[importlinter:contract:coprocessor-boundary]
+name = The coprocessor (amt.dtp.iscp) imports from the lib only geometry, models, clients and logging
+type = forbidden
+source_modules =
+    amt.dtp.iscp
+forbidden_modules =
+    amt.dtp.iss.control
+    amt.dtp.iss.packaging
+    amt.dtp.iss.devices
+    amt.dtp.ise
+    omni
+    isaacsim
+    pxr
+    carb
+    warp

@@ -1,0 +1,50 @@
+# NOT A PACKAGE. The repository root has no Python project (the packages are iss/ and iscp/, the extension is
+# ise/exts/amt.dtp.ise); this file only holds the configuration of the code-quality tools that run over all three
+# code trees at once and read `[tool.*]` tables from a pyproject.toml in the working directory: vulture, bandit and
+# interrogate. Ruff has its own root file (ruff.toml, which ruff prefers over this file), import-linter has
+# .importlinter, and the per-package tools (mypy, coverage, pytest, deptry) are configured in iss/pyproject.toml and
+# iscp/pyproject.toml. Nothing here is enforced (ADR-0046): `make quality` reports, `make quality-<tool>` fails on
+# findings, `QUALITY_ENFORCE=<tools>` adds them to `make check`. Docs: Extension Development > Code Quality.
+
+# Dead code. The paths are the three source trees (tests excluded: a test's helpers are often used by pytest only).
+# `ignore_decorators` keeps route handlers, Kit callbacks and pytest fixtures out of the findings: they are called by
+# a framework, never by our code. Names in `ignore_names` are protocol methods frameworks look up by name.
+[tool.vulture]
+paths = ["iss/src", "iscp/src", "ise/exts/amt.dtp.ise/amt"]
+exclude = ["pip_prebundle/", "coprocessor/site-"]
+ignore_decorators = [
+    "@*.get", "@*.post", "@*.put", "@*.patch", "@*.delete", "@*.websocket", "@*.route", "@*.api_route",
+    "@*.on_event", "@*.exception_handler", "@*.middleware",
+    "@*.validator", "@*.field_validator", "@*.model_validator", "@*.computed_field",
+    "@*.fixture", "@pytest.*",
+    "@property", "@*.setter", "@*.deleter", "@abstractmethod", "@*.abstractmethod", "@overload", "@*.overload",
+]
+ignore_names = ["on_startup", "on_shutdown", "on_stage_event", "on_update", "setUp", "tearDown"]
+min_confidence = 60
+sort_by_size = true
+
+# Security lint, over the three source trees (`make quality-bandit` passes them; tests are not scanned, so B101
+# (assert) never applies to them). Tests folders and fixtures are excluded in case a path includes them.
+[tool.bandit]
+exclude_dirs = ["tests", "pip_prebundle", "coprocessor", "venv-linux", "venv-windows", "build", "dist"]
+skips = []
+# B101 (assert used): asserts are fine in tests, which are excluded above; left ON for the source trees, where an
+# assert is removed by `python -O` and must not guard anything. Add a code here with its reason to turn it off.
+
+# Docstring coverage. The threshold is a PLACEHOLDER to be decided when the tool is enabled (the style draft §2.4
+# leaves docstring policy open: the user's files document ~10 % of public functions, agents' ~36 %); the baseline on
+# the Code Quality page records today's coverage.
+[tool.interrogate]
+fail-under = 80
+ignore-init-method = true
+ignore-init-module = true
+ignore-magic = true
+ignore-private = true
+ignore-semiprivate = true
+ignore-nested-functions = true
+ignore-nested-classes = true
+ignore-property-decorators = true
+ignore-setters = true
+exclude = ["tests", "pip_prebundle", "coprocessor", "venv-linux", "venv-windows", "build", "dist"]
+verbose = 1
+color = false

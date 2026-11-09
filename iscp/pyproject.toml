@@ -1,0 +1,133 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]  # 77: PEP 639 license expressions
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "amt-dtp-iscp"
+description = "AMT Digital Testbed Platform (DTP) Isaac Sim Co-Processor (ISCP)"
+readme = "readme.md"
+license = "Apache-2.0"
+# Copied in from the repo root by the makefile for the build (an editable install works without them)
+license-files = ["LICENSE.TXT", "NOTICE"]
+# The bundle (build spec §7) runs the coprocessor on Isaac Sim's own interpreter: the record's `isaac_sim.python`
+# (ise/exts/amt.dtp.ise/config/isaac-sim.toml) must satisfy this
+requires-python = ">=3.11"
+authors = [{ name = "AMT - The Association For Manufacturing Technology", email = "technology@amtonline.org" }]
+keywords = ["isaac-sim", "digital-twin", "simulation", "manufacturing", "mesh-processing", "coprocessor"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+# `version`: [tool.setuptools.dynamic] below (the build-time VERSION file). `dependencies`: setup.py, which lists
+# them and pins the lib, `amt-dtp-iss==<version>`, to the same VERSION file (the two are released together).
+dynamic = ["version", "dependencies"]
+
+[project.scripts]
+amt-dtp-iscp = "amt.dtp.iscp.coprocessor:run"
+
+[project.optional-dependencies]
+# STEP (.step/.stp) import through trimesh. Opt-in: cascadio bundles OpenCASCADE, which is LGPL-2.1 (with an
+# exception), so it stays out of the default install and out of anything we ship (license check: ../makefile).
+step = [
+    "cascadio",
+]
+# The build, test and code-quality tools, the same set as the lib's `dev` extra (the root `make quality` runs the
+# per-package tools from this venv; docs: Extension Development > Code Quality). All license-checked.
+dev = [
+    "build",
+    "pytest",
+    "pytest-cov",
+    "pytest-timeout>=2",
+    "coverage>=7",
+    "ruff>=0.17",
+    "mypy>=2",
+    "vulture>=2",
+    "bandit[toml]>=1.8",
+    "interrogate>=1.7",
+    "radon>=6",
+    "xenon>=0.9",
+    "pip-audit>=2",
+    "deptry>=0.23",
+    "import-linter>=2",
+]
+
+[project.urls]
+Homepage = "https://iss.amt.onl/"
+Repository = "https://github.com/manufacturingtechnology/DTP-Isaac-Sim-Service/"
+
+# `amt` and `amt.dtp` are PEP 420 namespace packages shared by every amt-dtp-* distribution: no __init__.py at those
+# levels, found with `namespaces = true` (tests/test_namespace.py checks the wheel).
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = true
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"} # Written by the build from the extension's extension.toml (gitignored; ADR-0035)
+
+# Code-quality tools (root `make quality`; nothing enforced, ADR-0046; docs: Extension Development > Code Quality).
+# Ruff is configured ONCE at the repository root (../ruff.toml): no [tool.ruff] here, it would take precedence.
+
+# Static types: `mypy` in this folder (no arguments; see the lib's pyproject for why `packages` + `mypy_path`). A
+# NON-STRICT baseline now; the strict block is the target, to be uncommented when the findings are fixed.
+[tool.mypy]
+python_version = "3.11"
+mypy_path = "src"
+packages = ["amt.dtp.iscp"]
+explicit_package_bases = true
+namespace_packages = true
+ignore_missing_imports = true   # trimesh, manifold3d, skimage and others ship no stubs
+warn_unused_ignores = true
+warn_redundant_casts = true
+show_error_codes = true
+pretty = false
+# Strict target (what `strict = true` turns on, spelled out so it can be enabled one flag at a time):
+# strict = true
+# disallow_untyped_defs = true
+# disallow_incomplete_defs = true
+# disallow_untyped_calls = true
+# disallow_any_generics = true
+# disallow_subclassing_any = true
+# disallow_untyped_decorators = true
+# no_implicit_reexport = true
+# warn_return_any = true
+# warn_unreachable = true
+# strict_equality = true
+
+# Tests: `timeout` (pytest-timeout) fails a test that hangs instead of blocking the run; the watchdog test waits on
+# a process, and the API tests start a server, so the budget is generous.
+[tool.pytest.ini_options]
+#testpaths = ["tests"]
+timeout = 300
+
+# Test coverage (`pytest --cov` in this folder, `make quality-coverage`); `fail_under` is a PLACEHOLDER to be
+# decided when the tool is enabled.
+[tool.coverage.run]
+source = ["amt.dtp.iscp"]
+branch = true
+omit = ["*/tests/*"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = true
+skip_empty = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+    "@(abc\\.)?abstractmethod",
+]
+
+# Declared vs. used dependencies. The dependencies are dynamic (setup.py), which deptry cannot read from
+# pyproject.toml, so `make quality-deptry` writes them from the editable install's metadata into the gitignored
+# `.deptry-requirements.txt` and passes it with `--requirements-files` (see .github/scripts/quality.py).
+[tool.deptry]
+known_first_party = ["amt"]
+optional_dependencies_dev_groups = ["dev"]
+extend_exclude = ["tests", "dist", "venv-.*", "install"]
+
+[tool.deptry.package_module_name_map]
+scikit-image = ["skimage"]

@@ -2,7 +2,7 @@
     "persistent": {
         "isaac": {
             "asset_root": {
-                "default": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/5.1",
+                "default": "https://omniverse-content-production.s3-us-west-2.amazonaws.com/Assets/Isaac/@ISAAC_SIM_LINE@",
                 "timeout": 5.0
             }
         },

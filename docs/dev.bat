@@ -1,14 +1,15 @@
 @ECHO off
 setlocal enabledelayedexpansion
 
-:: Serve the docs with the agent knowledge base, like `make dev`, with Windows' own Python, in venv-windows (`make`
-:: uses venv-linux; ADR-0029). Open http://127.0.0.1:4000/ in a browser; Ctrl+C stops the server.
+:: Serve the DEVELOPER site (the user docs public\ plus the agent knowledge base agents\ and the local scratch\, from
+:: mkdocs.dev.yml), like `make dev`, with Windows' own Python, in venv-windows (`make` uses venv-linux; ADR-0029).
+:: Open http://127.0.0.1:4000/ in a browser; Ctrl+C stops the server.
 
 :: Change to the directory where this script lives
 cd /d "%~dp0"
 
 :: Read the version from extension.toml: exactly one line starting with `version =`, as read-version.sh requires
-set "VERSION_FILE=..\extension\exts\amt.dtp.ise\config\extension.toml"
+set "VERSION_FILE=..\ise\exts\amt.dtp.ise\config\extension.toml"
 set VERSION_COUNT=0
 FOR /F "tokens=2 delims== " %%V IN ('findstr /R /B /C:"version *=" "%VERSION_FILE%"') DO (
     set "BUILD_VERSION=%%~V"
@@ -20,40 +21,16 @@ IF NOT "!VERSION_COUNT!"=="1" (
     exit /b 1
 )
 
-:: Find Python (the same probe as the coprocessor's install.bat)
-set PYTHON_CMD=
-FOR %%P IN (python py python3) DO (
-    IF "!PYTHON_CMD!"=="" (
-        %%P --version >NUL 2>&1 && set PYTHON_CMD=%%P
-    )
-)
-IF "!PYTHON_CMD!"=="" (
-    echo Error: No Python executable found. Ensure Python is installed and on PATH.
+:: Create or update the venv (venv.bat; the root dev.bat runs it without serving)
+call "%~dp0venv.bat" no_pause || (
+    echo Error: Could not set up the docs venv
     IF "%~1"=="" pause
     exit /b 1
 )
+cd /d "%~dp0"
 
-:: Create the virtual environment if it doesn't exist
-IF NOT EXIST "venv-windows\Scripts\python.exe" (
-    echo Creating docs venv...
-    !PYTHON_CMD! -m venv venv-windows || (
-        echo Error: Could not create docs venv
-        IF "%~1"=="" pause
-        exit /b 1
-    )
-    echo Created venv
-)
-
-:: Install requirements when requirements.txt changed since the last install (a copy is kept in the venv)
-fc /b requirements.txt venv-windows\requirements.txt >NUL 2>&1 || (
-    echo Installing docs requirements...
-    .\venv-windows\Scripts\python.exe -m pip install -Ur requirements.txt || (
-        echo Error: Could not install docs requirements
-        IF "%~1"=="" pause
-        exit /b 1
-    )
-    copy /y requirements.txt venv-windows\requirements.txt >NUL
-)
+:: The staging tree of the developer site (hooks\dev_stage.py fills it; mkdocs needs the folder to exist first)
+IF NOT EXIST ".dev\docs" mkdir ".dev\docs"
 
 set "SITE_NAME=AMT DTP Isaac Sim Service (ISS) v!BUILD_VERSION!"
 echo SITE_NAME: !SITE_NAME!

@@ -18,6 +18,11 @@ make
 docker compose up -d
 ```
 
+`make` downloads the Linux x86_64 platform zip (`amt_dtp_ise-<version>-linux-x86_64.zip`, the extension with the
+coprocessor's packages bundled; the Dockerfile unpacks it to `/isaac-sim/exts/amt.dtp.ise-<version>/`) of the GitHub Release whose version this checkout carries (`make TAG=v0.1.0` for
+another release) into `build/exts/`; `make dev` copies the zip a root `make` built instead. `docker compose up -d`
+builds the image from it and starts the container.
+
 It will take a while to start the first time, needs to compile shaders or something.
 
 

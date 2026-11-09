@@ -1,7 +1,10 @@
 site_name: !ENV SITE_NAME
 site_url: "https://iss.amt.onl/"
 copyright: "Copyright &copy; AMT"
-docs_dir: src
+# The PUBLIC site: the user docs only (docs/public/). The agent knowledge base (docs/agents/) and the local working
+# docs (docs/scratch/) are siblings of public/, so the public build cannot see them; `make dev` / dev.bat use
+# mkdocs.dev.yml, which stages all three into one tree (hooks/dev_stage.py). See docs/agents/index.md.
+docs_dir: public
 theme:
   name: material
   logo: assets/icon.png
@@ -181,14 +184,12 @@ nav:
   - Asset Development: Asset Development
   - Extension Development: Extension Development
 
+# mkdocs.dev.yml lists these again (INHERIT replaces a list, it doesn't extend it) and adds hooks/dev_stage.py.
 hooks:
   - hooks/nav_merge.py
   - hooks/exclude_theme_assets.py
-
-# The agent knowledge base (docs/src/Agents/) is excluded from the public build.
-# `make dev` uses mkdocs.dev.yml, which includes it. See docs/src/Agents/index.md.
-exclude_docs: |
-  Agents/
+  # Renders {{ isaac_sim.version }} and the other values of the Isaac Sim environment record into the pages
+  - hooks/isaac_record.py
 
 # Report broken links and anchors as warnings (`mkdocs build --strict` makes them fatal).
 validation:

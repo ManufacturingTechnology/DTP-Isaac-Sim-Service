@@ -4,3 +4,5 @@ dist/
 venv/
 # Material privacy plugin's download cache
 .cache/
+# The staging tree of the developer build (public/ + agents/ + scratch/, assembled by hooks/dev_stage.py)
+.dev/

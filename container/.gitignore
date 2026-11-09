@@ -1,1 +1,3 @@
 build/exts/
+# Written by `make` from the environment record (ISAAC_SIM_VERSION, ISAAC_SIM_LINE for docker compose)
+.env

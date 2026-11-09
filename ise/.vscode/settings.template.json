@@ -1,0 +1,33 @@
+{
+    // The TEMPLATE of .vscode/settings.json for the extension (ADR-0041; Extension Development > Repository Structure,
+    // "VS Code"). This file is tracked; settings.json is generated from it (gitignored) by `make dev` / `dev.bat` at
+    // the repository root (.github/scripts/vscode-settings.py), which replaces the placeholders with what the
+    // installed Isaac Sim behind the isaac-sim link has: "{{interpreter}}" (its interpreter, per OS), "{{python-lib}}"
+    // (its standard library and site-packages folders, per OS) and "{{isaac-sim}}" (its own python.analysis.extraPaths
+    // list, every entry prefixed isaac-sim/, entries missing in the install dropped). Add project settings HERE and run
+    // dev again; never edit the generated file.
+
+    // Editor
+    "editor.rulers": [120],
+    "js/ts.tsc.autoDetect": "off",
+    "npm.autoDetect": "off",
+    "python.languageServer": "Pylance",
+
+    // AMT DTP ISE
+    "git.openRepositoryInParentFolders": "always",
+    "git.autoRepositoryDetection": true,
+    //"python.analysis.followSymlinks": true,
+    "python.analysis.useLibraryCodeForTypes": true,
+    "python.analysis.autoImportCompletions": true,
+    "python.defaultInterpreterPath": "${workspaceFolder}/{{interpreter}}",
+
+    "python.analysis.extraPaths": [
+        // AMT DTP ISE: the extension's own package and pip_prebundle (the lib, linked there by dev)
+        "exts/amt.dtp.ise",
+        "exts/amt.dtp.ise/pip_prebundle",
+        // Isaac Sim's interpreter: its standard library and site-packages
+        "{{python-lib}}",
+        // Isaac Sim's own extension folders, from its .vscode/settings.json
+        "{{isaac-sim}}"
+    ]
+}

@@ -1,5 +1,5 @@
 
-<img  src="docs/src/assets/banner.png"><br><br>
+<img  src="docs/public/assets/banner.png"><br><br>
 
 The [AMT](https://amtonline.org/) Digital Testbed Platform (DTP)
 is a collection of modular services which facilitate developing, testing, and validating manufacturing technologies,

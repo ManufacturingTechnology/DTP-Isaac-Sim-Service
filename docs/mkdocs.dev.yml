@@ -1,24 +1,44 @@
 INHERIT: ./mkdocs.yml
 
-# The parent config excludes the whole Agents/ tree (that is the PUBLIC site). Here we
-# re-open it for local reading, then subtract the few pages written for agents
-# rather than people.
-exclude_docs: !!str ""
-
-# Include by default, exclude by exception -- far fewer pages need omitting than
-# including, so this is much less maintenance than listing the nav longhand.
-# Handled by hooks/nav_merge.py, which BOTH prunes these from the nav AND adds them
-# to exclude_docs so they are not built at all.
+# The DEVELOPER site: the public user docs plus the agent knowledge base (docs/agents/) and the local, gitignored
+# working docs (docs/scratch/). They are siblings of docs/public/, and MkDocs renders one docs_dir, so this config
+# builds from a staging tree that hooks/dev_stage.py assembles before every build (and re-syncs on every rebuild of
+# `mkdocs serve`, watching the three sources instead of the stage):
 #
-# Agents/Reference/* is `audience: agent` (dense, terse, optimized for the reader that
-# actually reads it); rendering it wastes build time and clutters the nav.
-# Everything else under Agents/ is `audience: both` and does get built.
+#   .dev/docs/              <- public/     (the root, so relative links behave as in the public build)
+#   .dev/docs/Agent Docs/   <- agents/
+#   .dev/docs/Scratch Docs/ <- scratch/    (empty in a clone; the nav entry is then dropped)
+#
+# The folder must exist before mkdocs starts (`mkdir -p .dev/docs`; `make dev`, `make dev-check` and dev.bat do it).
+# Never shipped: `make` (the public site, embedded in the extension) uses mkdocs.yml alone.
+docs_dir: .dev/docs
+
+# INHERIT replaces a list instead of extending it, so the parent's hooks are repeated here, plus the stager.
+hooks:
+  - hooks/nav_merge.py
+  - hooks/exclude_theme_assets.py
+  - hooks/isaac_record.py
+  - hooks/dev_stage.py
+
+# Include by default, exclude by exception -- far fewer pages need omitting than including, so this is much less
+# maintenance than listing the nav longhand. Handled by hooks/nav_merge.py, which BOTH prunes these from the nav
+# AND adds them to exclude_docs so they are not built at all.
+#
+# Agent Docs/Reference/* is `audience: agent` (dense, terse, optimized for the reader that actually reads it);
+# rendering it wastes build time and clutters the nav. Everything else is `audience: both` and does get built.
 extra:
   nav_exclude:
-    - Agents/Reference/
+    - Agent Docs/Reference/
 
-  # Append Agent Docs to the end of the navigation menu. `Agents` is auto-expanded by the
-  # include_dir_to_nav plugin, so new folders under it need no change here.
+  # The last two root-level entries of the navigation, after the public chapters: the knowledge base and the working
+  # docs. Both are directories, expanded by the include_dir_to_nav plugin (folder names become labels), so new
+  # folders under them need no change here. hooks/nav_merge.py drops an entry whose folder holds no page.
   nav_append:
     __root__: # appended at the top level
-      - Agent Docs: Agents
+      - Agent Docs: Agent Docs
+      - Scratch Docs: Scratch Docs
+
+# Scratch folders keep README.md files that are notes beside scripts, not pages for the nav; the strict developer build
+# must not fail on them (MkDocs 1.5+).
+not_in_nav: |
+  Scratch Docs/**/README.md
