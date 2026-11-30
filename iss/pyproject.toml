@@ -28,6 +28,7 @@ classifiers = [
 dependencies = [
     "click>=8.1,<9",
     "numpy>=1.26,<3",
+    "paho-mqtt>=2.1,<3",   # the MQTT adapter (iiot.mqtt); the extension ships it in pip_prebundle, so it is not in [bundled]
     "pydantic>=2.11,<3",
     "requests>=2.32,<3",
 ]
@@ -39,6 +40,16 @@ dynamic = ["version"] # [tool.setuptools.dynamic] below: the build-time VERSION 
 server = [
     "fastapi>=0.110",
     "uvicorn>=0.29",
+]
+# The IIoT transports beyond MQTT (amt.dtp.iss.control.segment; the MQTT one needs only paho-mqtt above). Pure
+# Python, no dependencies of their own, so the extension may bundle them without touching Isaac Sim's environment;
+# licenses checked with .github/scripts/check-licenses.py on 2026-11-10 (kafka-python 3.0.13 Apache-2.0, pymodbus
+# 3.16.2 BSD-3-Clause). Design: docs/agents/Specs/transducers-and-transports.md.
+kafka = [
+    "kafka-python>=3.0,<4",
+]
+modbus = [
+    "pymodbus>=3.16,<4",
 ]
 # OpenUSD from PyPI for programs that read USD without Isaac Sim, and for the Tier 2 tests: pinned to the OpenUSD
 # version Isaac Sim bundles (the record's `isaac_sim.usd`; tests/test_isaac_record.py keeps the pin equal). Never a

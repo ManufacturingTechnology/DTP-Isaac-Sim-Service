@@ -9,9 +9,9 @@ depth lives in the agent knowledge base, `docs/agents/` (start at `docs/agents/i
 
 | Path | What |
 |---|---|
-| `iss/` | The lib, `amt-dtp-iss` (import `amt.dtp.iss`): pure Python (no Isaac Sim dependency), the Python interface to the service, organized by domain: `models`, `control`, `clients` (`service`, `coprocessor`), `packaging` (`environment`, `validation`, `cleanup`), `geometry`, `devices`, `logging`. The control APIs (`iss/src/amt/dtp/iss/control/`: `ApiHost` (`host.py`, the server-on-its-own-thread base of every API), `AutomationComponentBase`, `CoreApi`, `SegmentEngine` + `SegmentApi`, clients, codegen, frame merging; the kinematics service `KinematicsApi` (an `ApiHost`, not a `CoreApi`: uploaded solvers, neutral obstacles, no Isaac scene; the extension serves it on port 8014) and `RobotApi` with pose models, trajectory compiling, the `MotionPlanner` interface, and end-effector fragment merging), logging, and `devices.spacemouse` (a dependency-free HID SpaceMouse reader any app can use). Tests in `iss/tests/`. The coprocessor depends on its wheel; the extension carries it in `pip_prebundle` (linked from `iss/src` in dev). |
-| `ise/` | The Isaac Sim extension `amt.dtp.ise` (`ise/exts/amt.dtp.ise/`): transducers (`transducer/`), behavior scripts (`scripting.py`), entities, MTConnect (`iiot/`), UI, API routers. Imports the lib absolutely (`from amt.dtp.iss… import …`), from `pip_prebundle`. |
-| `iscp/` | The Isaac Sim Co-Processor (ISCP), `amt-dtp-iscp` (`amt.dtp.iscp`): a separate application, launched and managed by the extension, for capabilities whose Python packages conflict with Isaac Sim's environment; the lib has its API client (`amt.dtp.iss.clients.coprocessor`). It imports from the lib only `geometry`, `models`, `clients` and `logging` (ADR-0032, tested). |
+| `iss/` | The lib, `amt-dtp-iss` (import `amt.dtp.iss`): pure Python (no Isaac Sim dependency), the Python interface to the service, organized by domain: `models` (`configuration`, `workpiece`, `geometry`), `control`, `client` (`management`: the Management API's client; `coprocessor`), `packaging` (`environment`, `validation`, `cleanup`, `scripts`: the behavior script model), `geometry`, `devices`, `iiot` (`mqtt`, `mtconnect`: the adapters behavior scripts use), `coprocessor` (`_launcher`: starts and supervises the coprocessor process; the Isaac-specific parts are injected by the extension), `logging`. Modules with a leading underscore (`models._editing`, `packaging._loader`, `coprocessor._launcher`) are **private**: extension-only code that lives in the lib to be tested at Tier 1; only the extension and the lib's tests import them (ADR-0049). The control APIs (`iss/src/amt/dtp/iss/control/`: `ApiHost` (`host.py`, the server-on-its-own-thread base of every API), `AutomationComponentBase`, `transducer.declarations` (the prim-free `SensorBase` / `ActuatorBase`, the declarative layer `transducer()` / `ref()` / `asset()`, `DeclarativeComponentBase`), `CoreApi`, `SegmentEngine` + `SegmentApi`, the segment servers (`segment.servers`: the family's base, `SegmentApi` included; `segment.mqtt`, `segment.kafka` with the `kafka` extra, `segment.modbus` with the `modbus` extra: the same frames over MQTT, Kafka and Modbus, the latest value wins; ADR-0050), clients, codegen, frame merging; the kinematics service `KinematicsApi` (an `ApiHost`, not a `CoreApi`: uploaded solvers, neutral obstacles, no Isaac scene; the extension serves it on port 8014) and `RobotApi` with pose models, trajectory compiling, the `MotionPlanner` interface, and end-effector fragment merging), logging, and `devices.spacemouse` (a dependency-free HID SpaceMouse reader any app can use). Tests in `iss/tests/`. The coprocessor depends on its wheel; the extension carries it in `pip_prebundle` (linked from `iss/src` in dev). |
+| `ise/` | The Isaac Sim extension `amt.dtp.ise` (`ise/exts/amt.dtp.ise/`): transducers (`transducer/`: the prim-bound `Transducer`, `Sensor`, `Actuator` and `AutomationComponent`, on the lib's bases), behavior scripts (`scripting.py`, `entity/behavior.py`, on the lib's `packaging.scripts` and `packaging._loader`), entities, the coprocessor launcher's Isaac side (`coprocessor/app.py`), the ROS 2 bridge (`ros2.py`: `Ros2Bridge`, a component's robots handed to Isaac Sim's own ROS 2 support with the actuators owned in the engine; ADR-0051; run in Isaac Sim 2026-11-12 with Fast DDS, over Zenoh a router is required), UI, the Management API (`management/`: `ManagementApi` on `ApiHost`, port 8012, the management plane of the instance that an orchestrator drives: application, extension, timeline, environments, assets, workpieces; never machine control). Imports the lib absolutely (`from amt.dtp.iss… import …`), from `pip_prebundle`. |
+| `iscp/` | The Isaac Sim Co-Processor (ISCP), `amt-dtp-iscp` (`amt.dtp.iscp`): a separate application, launched and managed by the extension, for capabilities whose Python packages conflict with Isaac Sim's environment; the lib has its API client (`amt.dtp.iss.client.coprocessor`). It imports from the lib only `geometry`, `models`, `client` and `logging` (ADR-0032, tested). |
 | `container/` | Container deployment (Docker Compose, Linux). |
 | `docs/` | Three sibling trees (ADR-0045): `public/`, the MkDocs user docs (the public site, published online and embedded in the extension); `agents/`, the agent knowledge base (`index.md`, `Reference/`, `Specs/`, `Research/`; tracked, rendered only by the developer build as *Agent Docs*); `scratch/`, the local, gitignored working docs (*Scratch Docs* in the developer build; see Rules). |
 | `working/` | The root working folder for agents' **non-doc** working files (`probes/`, `prototypes/`, `harnesses/`, `scratchpad/`): gitignored except its `README.md`, which says what goes where. |
@@ -27,6 +27,7 @@ Testbeds and demo assets live in a separate repository, `DTP-Isaac-Sim-Service-A
 | control APIs, automation components, segments, frames, generated clients | `docs/agents/Reference/control-apis.md`, `docs/agents/Specs/segment-protocol.md`; user docs `docs/public/Asset Development/050-Segments-and-Control-APIs.md` |
 | robots, cuMotion, tool changers, kinematics, the kinematics service (port 8014) | `docs/agents/Reference/robots.md`, `docs/agents/Specs/robot-control.md`, `docs/agents/Specs/end-effector-package.md`; user docs `docs/public/Asset Development/070-Manipulator-Robots.md` |
 | interoperability (industrial robot controllers, ROS 2, fieldbuses, OPC UA), clock ownership, timing modes | `docs/agents/Specs/segment-protocol.md` "Planned (not built)"; user docs `docs/public/Asset Development/080-Interoperability.md` |
+| transducer interfaces and names, the location abstraction, non-prim transducers, IIoT transports (MQTT, Kafka, Modbus, OPC UA, …) beside the Segment API, ROS 2 (Isaac Sim's bridge plus a shim), the supervisory interface | `docs/agents/Specs/transducers-and-transports.md` (draft, with the rationale and the protocol feasibility map); user docs `docs/public/Asset Development/085-Segment-Servers.md` |
 | user docs structure | `docs/agents/Reference/decisions.md` (ADR-0019: docs lead the code), `docs/public/Asset Development/` |
 | the documentation folders, the two site builds, where working files go, promotion | `docs/agents/Specs/documentation-structure.md`; user docs `docs/public/Extension Development/07-Documentation.md` |
 | the model editor UI (config / custom-data forms) | `docs/agents/Reference/model-editor.md` |
@@ -42,6 +43,25 @@ Testbeds and demo assets live in a separate repository, `DTP-Isaac-Sim-Service-A
   Before ending a session or compacting your context, write down everything the session decided or learned that
   isn't on disk yet (decisions, corrections, open questions, research; the checklist is
   `.claude/skills/flush/SKILL.md`, which Claude Code runs as the `flush` skill).
+- **Write instructions, not transcripts** (ADR-0052). Files here hold instructions that help the next agent do the
+  right thing, not a record of conversations. When you record guidance:
+  - **State it in your own words, as an instruction:** *when [situation], do [behavior], because [reason]*, specific
+    enough to act on and to check. Store the instruction, never the wording that prompted it, quoted or not.
+  - **Say what to do.** Keep a prohibition only for a hard limit (safety, data loss, irreversible actions, licensing,
+    confidentiality, privacy), and pair it with what to do instead.
+  - **Clarify before recording.** When guidance names a problem rather than a behavior (a correction, a complaint,
+    something vague), ask until you can state the behavior that would satisfy it, and record that. If you can't ask,
+    record your best reading marked *unconfirmed* and raise it as an open question.
+  - **File it where it applies:** rules for working on the repo → this file or the subsystem's `docs/agents/` page;
+    decisions → `docs/agents/Reference/decisions.md`, with the rationale and the date; bugs → a GitHub issue, as the
+    observable symptom plus reproduction steps; personal working preferences (pace, tone, detail) → that person's own
+    agent memory, outside the repo.
+  - **Record the rule, not the story:** what to do and why; leave out who said what, how anyone felt, and anyone's
+    workload. Where provenance matters, a tag is enough: `(the user, YYYY-MM-DD)`.
+  - **Quote data freely** (UI labels, error messages, tool output with personal paths redacted, open-license text),
+    within the confidentiality rules below: paywalled standards and private sources are summarized, not quoted.
+
+  A worked example is in `docs/agents/index.md`, Conventions.
 - **Cite sources** for claims that come from outside the repo (standards, vendor docs, library behavior),
   in the artifact itself. Mark claims verified in the source V, unverified ❓; a probe (code you ran) is
   a source.
@@ -53,13 +73,13 @@ Testbeds and demo assets live in a separate repository, `DTP-Isaac-Sim-Service-A
   rendering, the timeline, physics callbacks, and behavior scripts, and many Isaac libraries must be called on
   it. Every API is an `ApiHost` (lib `control/host.py`): its HTTP server runs **on its own thread**, and it
   schedules **only** the Isaac-touching calls as short coroutines on **Isaac's main loop**
-  (`run_coro_on_main_loop`; the ISE API's alias `run_coro_on_isaac_loop`); everything else stays off the loop. The kinematics service is the exception (it touches no Isaac state). Details:
+  (`run_coro_on_main_loop`; the Management API's alias `run_coro_on_isaac_loop`); everything else stays off the loop. The kinematics service is the exception (it touches no Isaac state). Details:
   `docs/agents/Reference/threading-model.md`.
 - **One-way links:** user docs (`docs/public/`) must never link into `docs/agents/` or `docs/scratch/` (the public
   build doesn't contain them); agent pages may link to user docs. Layout, builds and promotion: user docs
   *Extension Development › Documentation*, spec `docs/agents/Specs/documentation-structure.md` (ADR-0045).
-- **No project management in the repo:** no backlogs, ledgers, priorities, or owners (GitHub Projects and
-  issues later). **Personal reminders** belong in that person's own agent memory, never in repo files.
+- **No project management in the repo:** no backlogs, ledgers, priorities, or owners; track work and bugs as
+  GitHub issues (the issue workflow is still being defined; ADR-0052). **Personal reminders** belong in that person's own agent memory, never in repo files.
   Agents' own working plans stay local (the agent's plan folder or scratchpad).
 - **Non-promoted work lives in two gitignored places** (ADR-0017, ADR-0045): **working docs** (exploration, drafts,
   plans, dated research in progress, by topic) in `docs/scratch/`, the user's local playground, rendered as *Scratch
@@ -86,7 +106,7 @@ Testbeds and demo assets live in a separate repository, `DTP-Isaac-Sim-Service-A
     short phrase, never tables, figures, or clauses. Open specifications follow their own license's attribution
     terms.
   - **Enforcement:** `.github/scripts/check-content.py` scans for confidentiality markings, locally denylisted
-    terms, and NVIDIA-owned content. `make` and CI run it on every file git would commit, the opt-in pre-commit hook
+    terms, NVIDIA-owned content, secrets and personal information (the next two rules below; ADR-0052). `make` and CI run it on every file git would commit, the opt-in pre-commit hook
     on staged files, and in Claude Code a PreToolUse hook blocks any Write/Edit that would put a match into a
     tracked file, here or in a sibling repository. If it flags your change, don't work around it: rewrite, move it
     to Scratch, or ask the user. The terms list is local and never committed (`.claude/confidential-terms.txt`,
@@ -107,6 +127,18 @@ Testbeds and demo assets live in a separate repository, `DTP-Isaac-Sim-Service-A
   scratchpad"). Redact tool output (logs, tracebacks, probe output) before saving it in the repo.
   Check before finishing; this should print nothing:
   `git grep -nIE '[A-Za-z]:[\\/][Uu]sers[\\/]|/(home|Users)/[^/ ]+/|/mnt/[a-z]/[Uu]sers/' -- .`
+- **Secrets and personal identifiers stay out of tracked files.** Treat the repository as public: whatever is
+  committed stays in its history, forks, clones and pull requests after it is deleted. Passwords, API keys, tokens,
+  private keys, connection strings with credentials, people's email addresses, real people's names, account names,
+  hostnames, and internal IP addresses never go into a tracked file (code, configs, tests, fixtures, docs, saved
+  logs, commit messages, PR text). Use placeholders (`<token>`, `<host>`, `user@example.com`), environment
+  variables, or a gitignored local config instead, and redact tool output before saving it. When checking a secret,
+  report whether it is set and its length, never its value. Commit with a no-reply author address (GitHub's
+  `<id>+<handle>@users.noreply.github.com`). The organization's published contact address (package metadata) is
+  the one allowed address. If a secret reaches a tracked file, stop and tell the user: it must be rotated, not only
+  deleted. `.github/scripts/check-content.py` catches the common forms (token formats, private keys, passwords in
+  URLs, home-folder and other absolute drive-letter or UNC paths, email addresses, and locally this machine's username, hostname and git identity) and,
+  in the agent-facing docs, guidance attributed to a person or quoted in the first person.
 
 ## Ask first (in addition to your global defaults)
 
@@ -137,7 +169,7 @@ Details and commands: `docs/agents/Reference/dev-environment.md`.
   extension search path points at `ise/exts`.
 - **Set a checkout up** with `make dev` (Linux, WSL) or `dev.bat` (Windows) at the root (ADR-0041): the venvs, the
   links in the extension, the generated `ise/.vscode/settings.json` (from `settings.template.json` and the installed
-  Isaac Sim; never edit the generated file) and the record diff. It refuses without the symlink; re-run it freely.
+  Isaac Sim; to change it, edit the template and re-run) and the record diff. It refuses without the symlink; re-run it freely.
 - Lib tests: `iss/test.bat` (Windows) or `make -C iss test` (Linux); coprocessor tests: `make -C iscp test` (needs
   the lib wheel from a root `make`). **While developing, test only what you touch** (ADR-0047): one file or a `-k`
   expression with the subproject's dev venv, which `dev.bat` / `make dev` create with the package editable and pytest
@@ -146,14 +178,14 @@ Details and commands: `docs/agents/Reference/dev-environment.md`.
   (`iss/test.bat` / `make -C iss test`, `make -C iscp test`), or the root `make test` when the change spans
   subprojects. `ise/` has no suite of its own: its tests are Tier 3, so a change there ends with a **request** to the
   user to run Tier 3 before committing, said plainly in your closing message (green Tiers 1 and 2 prove nothing
-  about the extension's code); never run it unasked, never treat it as a block.
+  about the extension's code); run it only when asked, and report a missing run rather than blocking on it.
 - **Tier 3, the real Isaac Sim, headless** (ADR-0042): `make isaac-test` (Linux) / `ise\isaac-test.bat` (Windows), from
   the checkout's `ise/exts` or a built zip (`ZIP=…` / the zip as argument). It needs a GPU, minutes, and ports
   8011-8014, so **agents run it only when asked**, once, after checking that no Isaac Sim is running and the ports
   are free (the `run` skill). A pass is stated in the PR or the release notes, never recorded in a file (ADR-0047).
 - Offline (no Isaac Sim running): `pxr` from Isaac Sim's bundled USD libraries, or `usd-core` (the lib's `usd`
   extra, pinned to the record; the test venvs install it); offline harnesses, where a checkout has them, are local in
-  `Scratch/`.
+  `working/harnesses/` (gitignored).
 - **The Isaac Sim environment record** (`ise/exts/amt.dtp.ise/config/isaac-sim.toml`, ADR-0036) states the one Isaac
   Sim version the service is built and tested against; `make isaac-record` / `ise\isaac-record.bat` regenerate it from
   the install behind the symlink, never edit it; the tests, the docs, the container and the extension read it. Details: `docs/agents/Reference/dev-environment.md`.

@@ -34,7 +34,7 @@ services:
       - '47998:47998' # Isaac Sim WebRTC Streaming Client Port
 #      - '11311:11311' # ROS 2
       - '8011:8011' # Isaac Sim Kit Services Core API
-      - '8012:8012' # AMT DTP ISE API
+      - '8012:8012' # AMT DTP Management API
       - '8013:8013' # AMT DTP ISCP API
       - '8014:8014' # AMT DTP ISE kinematics service API
     environment:

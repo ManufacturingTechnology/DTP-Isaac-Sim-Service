@@ -238,8 +238,7 @@ whole write with `JOINT_JUMP`, naming the command, robot, step, joint, and the m
 
 **Status:** accepted (ADR-0010).
 
-**Purpose** (in the user's words): "a service similar to MoveIt behind a REST API where a controller can use
-it without even using Isaac Sim". A client uploads a robot's URDF and XRDF (optionally with end-effector
+**Purpose:** a MoveIt-like service behind a REST API that a controller can use without Isaac Sim. A client uploads a robot's URDF and XRDF (optionally with end-effector
 fragments), gets a **solver** (one `KinematicsSolver` instance, one end-effector combination), and calls it: FK,
 IK, Jacobians, reachability, trajectory sampling, the path check, tool frames, self-collision, and, for a backend
 with a planner, a **world of library-neutral obstacles** the client sends, to plan around and check against
@@ -562,7 +561,7 @@ top).
 | the kinematics service | lib `control.motion.registry`, `.server` | `PlannerFactory`, `SolverEntry.planner` / `.world` / `set_world`, the World routes, fragments on create |
 | end-effector merge | lib `control.motion.endeffector` | `XrdfFragment`, `StackEntry`, `Combination`, `CombinationSet`, `FragmentError`, `merge_xrdf`, `render_xrdf`, `write_merged_xrdf`, `load_fragment`, `load_combinations` |
 | merging frames (deferred) | lib `control.segment.merge` | `merge_frames`, `MergeConflict` |
-| hosting | lib `control.host` | `ApiHost` (ADR-0024): the base of `CoreApi`, `KinematicsApi`, and the extension's ISE `ApiController` |
+| hosting | lib `control.host` | `ApiHost` (ADR-0024): the base of `CoreApi`, `KinematicsApi`, and the extension's `ManagementApi` |
 | cuMotion planner, stage obstacles | extension `amt.dtp.ise.robot.planning` | `CuMotionMotionPlanner`, `cumotion_planner_factory`, `stage_obstacles` |
 | combinations with cuMotion | extension `amt.dtp.ise.robot.endeffector` | `build_combination_solvers`, `validate_combination`, `usd_site_poses` |
 
@@ -813,8 +812,7 @@ its default is not a usable reference.
 
 !!! note "Decided, to be revisited"
 
-    The user accepted this default on condition that it is re-evaluated once real trajectories have been
-    run through it.
+    Accepted as the default, to be re-evaluated once real trajectories have run through it.
 
 **The default (ADR-0013):** velocity feasibility per joint, derived from the URDF velocity limits × the physics step ×
 a margin, because our frames are already one per physics step, so Δt is known. It is physically meaningful and needs

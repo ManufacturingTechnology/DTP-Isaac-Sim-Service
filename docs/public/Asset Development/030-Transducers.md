@@ -16,8 +16,8 @@ A transducer is a `Sensor`, an `Actuator`, or both, attached to a prim. Transduc
 
 ## Base Classes
 
-```python title="amt.dtp.ise.transducer.core (simplified)"
-class Sensor(Transducer, Generic[T]):
+```python title="amt.dtp.iss.control.transducer.declarations (simplified)"
+class SensorBase(TransducerBase, Generic[T]):
 
     @property
     @abstractmethod
@@ -28,7 +28,7 @@ class Sensor(Transducer, Generic[T]):
     def sensor_read(self) -> Optional[T]:
         """Read the actual values (None when no sample is available this step)."""
 
-class Actuator(Transducer, Generic[T]):
+class ActuatorBase(TransducerBase, Generic[T]):
 
     @property
     @abstractmethod
@@ -47,9 +47,10 @@ class Actuator(Transducer, Generic[T]):
 Both may also offer configuration: `config_model_type` (None by default), `config_read()`, and
 `config_write(value)` (see [Add Configuration](#add-configuration)).
 
-Both derive from `Transducer`, whose constructor takes the prim (a `pxr.Usd.Prim`, `pxr.Sdf.Path`, or
-path string) and an optional `name`. The name is the prefix of the transducer's dynamically created
-model classes (see [Articulations](030-Transducers.md#joints-and-articulations)); without one, the prefix comes from the prim
+These interfaces live in the lib and need no Isaac Sim. The classes a behavior script derives from are the
+extension's `Sensor` and `Actuator` in `amt.dtp.ise.transducer.core`: each is the lib's interface plus
+`Transducer`, whose constructor takes the prim (a `pxr.Usd.Prim`, `pxr.Sdf.Path`, or path string) and an optional
+`name`. The name is the prefix of the transducer's dynamically created model classes (see [Articulations](030-Transducers.md#joints-and-articulations)); without one, the prefix comes from the prim
 path, and an [AutomationComponent](040-Automation-Components.md) names an unnamed transducer after its id.
 
 ## Sensor Example

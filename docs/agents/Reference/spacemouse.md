@@ -61,7 +61,7 @@ range is reached at full deflection, V on hardware). Applications map axes to th
   and the call then returns 0 without writing the PID: V by probe); elsewhere `carb.windowing`
   `is_window_focused` on the main window (main window only, unverified on Linux ❓). A failing check logs once and
   reports focused. The lib reader keeps running while unfocused. Why it's needed: our raw HID reads bypass 3DxWare's
-  routing, so without it Isaac moved while other apps had focus (user report, 2026-10-28).
+  routing, so without it Isaac moved while other apps had focus (observed 2026-10-28).
 - `_service_stop()` closes the sources (stops the reader thread). Buttons: 1 frames the selection, 2 resets the view.
 
 ## Verification so far (2026-10-27)

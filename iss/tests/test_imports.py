@@ -6,8 +6,8 @@ import pytest
 
 
 @pytest.mark.parametrize("module", [
-    "amt.dtp.iss.clients.service",
-    "amt.dtp.iss.clients.coprocessor",
+    "amt.dtp.iss.client.management",
+    "amt.dtp.iss.client.coprocessor",
     "amt.dtp.iss.models",
     "amt.dtp.iss.logging",
     "amt.dtp.iss.control.component",
@@ -21,6 +21,22 @@ import pytest
     "amt.dtp.iss.devices.spacemouse",
     "amt.dtp.iss.devices.spacemouse.hid",
     "amt.dtp.iss.devices.spacemouse.linux",
+    "amt.dtp.iss.iiot.mqtt",
+    "amt.dtp.iss.iiot.mtconnect",
+    "amt.dtp.iss.coprocessor._launcher",
+    "amt.dtp.iss.packaging.scripts",
+    "amt.dtp.iss.packaging._loader",
+    "amt.dtp.iss.models.configuration",
+    "amt.dtp.iss.models.workpiece",
+    "amt.dtp.iss.models.geometry",
+    "amt.dtp.iss.models._editing",
+    "amt.dtp.iss.control.transducer.declarations",
+    "amt.dtp.iss.control.segment.servers",
+    "amt.dtp.iss.control.segment.registers",
+    "amt.dtp.iss.control.segment.mqtt",
+    "amt.dtp.iss.control.segment.kafka",
+    "amt.dtp.iss.control.segment.modbus",
+    "amt.dtp.iss.control._ros2",
 ])
 def test_import(module):
     importlib.import_module(module)

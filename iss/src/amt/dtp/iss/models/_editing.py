@@ -1,4 +1,4 @@
-"""Pure helpers for editing pydantic models in a UI, kept free of omni/Isaac imports so they can be
+"""Private (the leading underscore, ADR-0049): the extension's model editor helpers, in the lib to be tested. Pure helpers for editing pydantic models in a UI, kept free of omni/Isaac imports so they can be
 unit-tested offline. Used by the extension's model editor (`amt.dtp.ise.ui.model_editor`) for list
 fields: which annotations are lists, their item types and length limits, default values for new items,
 item titles, and the index arithmetic of moving items."""

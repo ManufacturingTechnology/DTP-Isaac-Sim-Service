@@ -157,8 +157,8 @@ may lag.
 - **Confidence:** High. **Status:** Accepted.
 
 ## ADR-0010: The kinematics service: scene-free, uploaded solvers, port 8014
-- **Context:** The user: the robot kinematics API "is intended to be a service similar to MoveIt behind a REST
-  API where a controller can use it without even using Isaac Sim", and it shouldn't depend on Isaac Sim's scene.
+- **Context:** the robot kinematics API is to be a MoveIt-like service behind a REST API, usable by a controller
+  without Isaac Sim, and independent of Isaac Sim's scene.
 - **Decision (the user):**
   - `KinematicsApi` (`/api/kinematics/...`) is an Isaac Sim extension service, started and stopped with the
     extension, on its own port **8014** (`kinematics_service_port`), Swagger at `/api/docs`. It is an `ApiHost`,
@@ -232,8 +232,8 @@ may lag.
 ## ADR-0013: The joint-jump check is velocity feasibility from URDF limits
 - **Decision:** Reject a compiled path whose per-step joint change exceeds the URDF velocity limit × the
   physics step × a margin; joints without limits fall back to a configured absolute threshold.
-- **Revisit if:** real trajectories show false rejections or missed flips. **The user asked to re-evaluate this
-  later.**
+- **Revisit if:** real trajectories show false rejections or missed flips. **Re-evaluate once real
+  trajectories have run through it.**
 - **Confidence:** Medium. **Status:** Accepted (`motion.trajectory.check_steps`, `RobotBinding.max_steps`).
 
 ## ADR-0014: Named pose models
@@ -276,6 +276,7 @@ may lag.
 - **Confidence:** High. **Status:** Accepted; the paths changed 2026-11-04 (ADR-0045): the knowledge base is
   `docs/agents/`, Scratch moved to `docs/scratch/` (still gitignored), and the non-doc playground (probes,
   prototypes, harnesses, downloads) is the root `working/` folder. The rules above are unchanged.
+  **Amended by ADR-0052** (2026-11-11): work and bugs are tracked as GitHub issues now.
 
 ## ADR-0018: Repository split
 - **Decision:**
@@ -331,8 +332,8 @@ may lag.
   - The client **resumes** (`POST /api/segment/process/resume`) or **clears** the queue.
 - **Alternatives:** continue; clear the queue on failure (loses the client's remaining plan without its consent); a
   per-component or per-frame policy (more to explain and test).
-- **Revisit if:** **the user wants to revisit this policy**, e.g. to choose per component, per frame, or per API
-  between halt and continue, or to add a watchdog action.
+- **Revisit if:** halt-or-continue needs to be chosen per component, per frame, or per API, or a watchdog action
+  is needed.
 - **Confidence:** Medium. **Status:** Accepted. Details: `Specs/segment-protocol.md` § "A failed frame halts the
   queue".
 
@@ -375,11 +376,11 @@ may lag.
 - **Decision (the user):** **`ApiHost`** (`lib/src/amt/dtp/ise/lib/control/host.py`) owns the common pattern:
   FastAPI + uvicorn on its own thread with its own asyncio loop, start/stop, `/api/docs`, `/api/redoc`,
   `/api/openapi.json`, error handling and logging, `add_router()`, and an optional bridge to Isaac's main loop
-  (`run_coro_on_main_loop`). `CoreApi` and the ISE API's `ApiController` are `ApiHost` subclasses;
+  (`run_coro_on_main_loop`). `CoreApi` and the Management API's `ManagementApi` are `ApiHost` subclasses;
   `KinematicsApi` is one too and never uses the bridge. `CoreClient` and `KinematicsClient` share `HttpClient`.
 - **Claude's choices** (confirmed by the user): `start()` waits until the server accepts connections (≤ 10 s); the
-  ISE API keeps `run_coro_on_isaac_loop` as an alias and logs (doesn't raise) a failure to start. Verified in
-  Isaac Sim: the ISE API's docs on port 8012 come up.
+  Management API keeps `run_coro_on_isaac_loop` as an alias and logs (doesn't raise) a failure to start. Verified in
+  Isaac Sim: the Management API's docs on port 8012 come up.
 - **Confidence:** High. **Status:** Accepted. See `Reference/threading-model.md`.
 
 ## ADR-0025: Apache-2.0, with a repo-level NOTICE crediting AMT
@@ -510,12 +511,12 @@ may lag.
   - **3Dconnexion's driver is not required:** a laptop without it reads the device through Windows' generic HID
     driver (V, 2026-10-27); with 3DxWare installed, the device is bound to its `3dxhid` driver and shared reads still
     work (V).
-  - Windows is tested first; Linux is implemented and unit-tested, to be checked on the user's Linux machine.
+  - Windows is tested first; Linux is implemented and unit-tested, to be checked on Linux hardware.
   - Package name `devices` (not `input`, which would shadow a built-in name); each backend owns its axis mapping and
     signs (the native mapping is derived from the HID axis meanings and is unverified until tested; srl keeps its
     verified mapping).
 - **Confidence:** High (from the user); the native axis signs are unverified. **Status:** Accepted; native backend
-  awaiting the user's test.
+  awaiting a hardware test.
 - **2026-11-04:** the external backend was removed (the `srl` axis source, `SPACEMOUSE_BACKEND`, `SPACEMOUSE_COMPARE`,
   `ise/install-spacemouse.*`, its notices rows and `.gitignore` entry, the Install page's "Previous method" note): the
   native reader is the only implementation. **Status:** Implemented.
@@ -535,7 +536,7 @@ may lag.
   Removing the other OS's venv works both ways (probed 2026-10-28: Windows `RD /S /Q` removes a WSL-created venv,
   symlinks included; WSL `rm -rf` removes a Windows venv). Test venvs were first named `venv-test-linux/` /
   `venv-test-windows/` and renamed the same day.
-- **Alternatives:** one shared `venv/` (the problem); a venv outside the repo per user (harder to find and clean).
+- **Alternatives:** one shared `venv/` (the problem); a venv outside the repo for each person (harder to find and clean).
 - **Revisit if:** another OS needs its own venvs (macOS), or the Windows scripts stop being maintained.
 - **Confidence:** High (from the user). **Status:** Accepted.
 
@@ -553,7 +554,7 @@ may lag.
   machine may not point at a valid Python on the user's machine (Python's install location varies, especially on
   Windows).
 - **Known cost:** the first start needs Python and network access, and the install (~2 minutes) runs during the
-  extension's start-up, so Isaac Sim is unresponsive meanwhile. Accepted for now ("good enough", the user, 2026-10-28);
+  extension's start-up, so Isaac Sim is unresponsive meanwhile. Accepted for now (the user, 2026-10-28);
   moving it off the main loop is a follow-up.
 - **Revisit if:** a relocatable Python, or a check of the venv's Python on first start, makes a pre-built venv
   reliable.
@@ -563,7 +564,7 @@ may lag.
 ---
 
 ADR-0031 to ADR-0043 record the repository structure and build design of `Specs/repository-and-build.md` (the
-spec; accepted by the user on 2026-11-03 after six interview rounds, whose record is the user's local
+spec; accepted by the user on 2026-11-03; the design record is the local
 `Scratch/build/plan-8-repository-structure-and-build.md`). The spec holds the rationale, the probes (**V**) and the
 sources; each entry below points at its sections.
 
@@ -910,3 +911,255 @@ sources; each entry below points at its sections.
 - **Confidence:** High (from the user). **Status:** Implemented (2026-11-09: the generator, the record, the extension's
   reader, the Tier 3 scripts, the docs hook, the lib's record test, `AGENTS.md`, the `run` skill, the Install,
   Repository Structure, Build and Release, Contributing and Upgrading pages, `.github/pull_request_template.md`).
+
+## ADR-0048: The lib/extension refactor: the Isaac-free code moves to the lib, with tests; the services stay
+- **Context:** ADR-0047 deferred extension tests until the Isaac-free code moved to the lib, where plain Python
+  tests it. The audit of 2026-11-03 (E1, ADR-0031) found three pure-Python extension modules; read per class, three
+  Isaac-bound modules also held pure cores (the coprocessor launcher, the behavior script loader, the transducer
+  declarations). Plan 10 (local Scratch) mapped the moves and splits; every phase was approved, with the services kept in
+  the extension.
+- **Decision (the user, 2026-11-10; the shape by Claude, open to review):**
+  - **Two lib domains from the extension:** `iiot` (`mqtt`, the renamed `iiot/core.py`; `mtconnect`) and
+    `coprocessor` (`launcher`; the HTTP client stays in `client.coprocessor`). Two modules split out of Isaac-bound
+    ones: `packaging.scripts` (`BehaviorModel`, `ModuleLoader`) and `control.transducer.declarations` (the
+    interfaces `TransducerBase` / `SensorBase` / `ActuatorBase`, `transducer()` / `ref()` / `asset()`,
+    `DeclarativeComponentBase`). A module moves with its tests.
+  - **`paho-mqtt` is a dependency of the lib** (`>=2.1,<3`; EPL-2.0 OR BSD-3-Clause, the policy takes the BSD
+    branch, `check-licenses.py` OK), not an extra: `pip install amt-dtp-iss` then serves every client program. The
+    extension keeps shipping it in `pip_prebundle`, so the record's `[bundled]` is unchanged.
+  - **The launcher is injected, not Isaac-aware:** `CoProcessorLauncher(application_folder, platform, interpreter,
+    terminate_port=None)`; the extension's `CoProcessorApplication` subclass supplies the folder beside the
+    extension, the record's platform, Isaac's interpreter and, on Windows, the `psutil` port cleanup. `psutil` is
+    not a lib dependency.
+  - **The transducer classes keep their names in the extension:** `Transducer` (the prim), `Sensor` and `Actuator`
+    are the extension's, each the lib's base plus `Transducer`, so no transducer subclass and no behavior script
+    changes; `AutomationComponent` builds on the lib's `DeclarativeComponentBase` and re-exports `transducer`,
+    `ref`, `asset`.
+  - **No re-export shims for the moved IIoT modules** (breaking changes are fine; the testbeds' scripts change
+    their two import lines once, in phase D, with the rest of the overhaul's renames).
+  - **The services stay in the extension** (`service/*`, `service/core.py` included): they are the extension's
+    lifecycle, and a move needs a testing reason, to be analyzed after the review.
+- **Alternatives:** an `mqtt` extra (rejected: one more thing to document, and `import amt.dtp.iss.iiot.mqtt`
+  fails without it); the launcher beside the client as `clients/coprocessor_launcher.py` (rejected: a domain
+  reads better); lib-owned `Sensor` / `Actuator` with every extension transducer re-based (rejected: churn in
+  every subclass and script for nothing); `psutil` as a lib dependency (rejected: one fallback path on one OS).
+- **Revisit if:** a service gets a plain-Python test reason; the coprocessor client should join the
+  `coprocessor` domain (a second rename of a public path); `paho-mqtt` 3 arrives (the callbacks are its version-2
+  API already).
+- **Confidence:** High for the moves (the user); Medium for the shape until the user's review.
+  **Status:** Implemented 2026-11-10, phases A–C (the lib modules and their tests, the extension rewired,
+  `.importlinter`, `AGENTS.md`, `Reference/dev-environment.md` "The refactor of 2026-11-10",
+  `Reference/control-apis.md`, the spec's L2 and E2, the Repository Structure and Transducers pages, the lib
+  readme); phase D (the testbeds repository's imports, then Tier 3) after the user's review.
+  **Amended 2026-11-10 (the user's review):** the lib domain `clients` is `client` (singular domain names, like
+  `coprocessor`, `iiot`; the testbeds' two `clients.*` import lines change in D with the rest). The main API
+  (port 8012; was the extension's `api/` with `ApiController` and `service/api.py`'s `ApiService`, the lib's
+  `client.service` with `ApiClient`, the prose name "ISE API") is the **Management API**: `management/` with
+  `ManagementApi`, `service/management.py` with `ManagementService`, `client.management` with `ManagementClient`,
+  the Tier 3 check `api-management`. It is the management plane of one Isaac Sim instance (application, extension,
+  timeline, environments, assets, workpieces), which the planned orchestrator service (separate) drives a simulation
+  session through; named for the plane, not the caller: "Orchestration API" was considered and set aside because
+  the orchestrator is one caller among the CLI, tests and people, the word reads as cluster orchestration, and the
+  orchestrator may grow an orchestration API of its own; "Simulation API" was weaker. Pairs with the control APIs
+  (the control plane). Port and routes unchanged. `models/__init__.py` (five classes in 249 lines) is split into
+  `models.configuration`, `models.workpiece` and `models.geometry`, re-exported by the package, which stays the
+  public import path (the pattern `control.transducer.models` already used); extension-only modules follow
+  ADR-0049.
+
+## ADR-0049: Private lib modules: extension-only code kept in the lib to be tested carries a leading underscore
+- **Context:** ADR-0048 moved three pieces of extension-only code into the lib because only there plain Python
+  tests them: the model editor's list helpers (`models.editing`), the coprocessor launcher
+  (`coprocessor.launcher`) and the behavior script loader (`ModuleLoader` in `packaging.scripts`). Their place in the
+  lib needed a rule. The alternatives were a Tier 1 suite for the extension (`ise/tests/`, a third
+  suite and conftest for three modules), dropping them to Tier 3 (which never opens the model editor and walks
+  one of the launcher's three launch paths, so they would be untested rather than tested later), or keeping them
+  in the lib with a marker that says they are not the lib's interface.
+- **Decision (the user, 2026-11-10):** a lib module whose only consumer is the extension, kept in the lib so that
+  plain Python tests it, carries a **leading underscore**: `models._editing`, `packaging._loader` (`ModuleLoader`,
+  split out of `packaging.scripts`, which keeps the public `BehaviorModel`, since tools read the stored schema)
+  and `coprocessor._launcher`. The underscore is on the module, never the package (`models` is public). Meaning
+  (PEP 8's internal-name convention): not part of the lib's interface, skipped by `import *`, may change without
+  notice; imported only by the extension and the lib's tests. Enforced for the coprocessor by
+  `iscp/tests/test_boundary.py` (any `_`-prefixed part is an offender) and the import-linter contract (listed by
+  name where the domain is allowed). Documented in `AGENTS.md`, the lib readme and the Repository Structure page.
+- **Alternatives:** an `ise/tests/` Tier 1 suite with the modules moved back (deferred: one suite and one rule
+  for three modules; revisit when the extension accumulates pure modules with no reason to be in the lib);
+  underscoring whole packages (rejected: hides public models); Tier 3 only (rejected: untested).
+- **Revisit if:** a private module gains a consumer outside the extension (then it is public and loses the
+  underscore), or the extension gets a Tier 1 suite.
+- **Confidence:** High (the user). **Status:** Implemented 2026-11-10 (the three modules, their tests, the
+  extension's imports, the contracts, `AGENTS.md`, the readme, the Repository Structure page, `dev-environment.md`).
+
+## ADR-0050: IIoT transports beside the Segment API: MQTT, Kafka and Modbus in the lib, pure Python, no async for authors
+- **Context:** a segment's components need to be reachable over the protocols plants and classrooms already
+  speak, beside or in place of the Segment API (use case 1 of the spec `transducers-and-transports.md`): for systems
+  that exchange control data that way, and for educational testbeds that need no step-exact control. Constraints
+  (the user, 2026-11-10): the libraries must be pure Python so that bundling them cannot disturb Isaac Sim's
+  environment; the transport API must be as easy to use as the Segment API, with no async code reaching the author;
+  licenses checked; WebSocket/SSE excluded (the Segment API's stream already), ZeroMQ excluded (not used in
+  manufacturing); OPC UA examined for its license; MTConnect publishing on the back burner.
+- **Decision (the user asked for the implementation; the shape by Claude):**
+  - **A transport is a peer of `SegmentApi` on the `SegmentEngine`** (`control/segment/servers.py`,
+    `MessagingSegmentServer`): the engine keeps the clock, the queue, the one-writer rule and the halt policy; the transport
+    maps the engine's events to messages and messages to command frames, on **its own thread**, like `ApiHost` runs
+    uvicorn (ADR-0024). An async protocol library stays inside that thread. Each transport declares the **subset** of
+    the Segment API it offers (`SegmentServerSubset`: queued frames, acknowledged, sequenced, replay, timing modes) in
+    its info document rather than implying parity.
+  - **Three transports, built:** MQTT on `paho-mqtt` (a dependency already, ADR-0048); Kafka on `kafka-python` 3.0
+    (Apache-2.0, `py3-none-any`, no dependencies; `confluent-kafka` rejected: a C extension) as the `kafka` extra;
+    Modbus TCP on `pymodbus` 3.16 (BSD-3-Clause, `py3-none-any`, no dependencies) as the `modbus` extra, with a
+    register map generated from the component models and latest-value-wins per transducer block. Both extras pass
+    `check-licenses.py` and are installed by the dev and test venvs; the extension may bundle them.
+  - **OPC UA is not added.** `asyncua` is LGPL-3.0-or-later and pulls compiled wheels (`cryptography`, `cffi`). The
+    LGPL permits an Apache-2.0 application to use the library (LGPL-3.0 §4; the FSF's position for import-based
+    languages), so the route proposed is an `opcua` extra the user installs, never bundled (the ASF's own
+    "optional feature" rule for Category X licenses), or a bridge process; the user decides (spec §4.6).
+  - **The MQTT adapter for scripts (`iiot.mqtt`) stays**, cleaned up (`publish`, input-topic subscriptions, QoS,
+    model payloads); the transport serves whole segments, the adapter a script's own values.
+- **Alternatives:** transports as a replacement of the engine (rejected: two clocks, two queues); async transport
+  APIs (rejected: the user's constraint); `confluent-kafka` (rejected: not pure Python); WebSocket (excluded);
+  ZeroMQ (excluded); pymodbus's classic datastore (rejected: deprecated in 3.16 for `SimDevice`).
+- **Revisit if:** a plant needs OPC UA (then spec §4.6 route A, or C), a client needs a paced timing mode (engine
+  work), Sparkplug B is wanted (an encoding on the MQTT transport), or codegen should emit topic names and the
+  register map into generated clients.
+- **Confidence:** High for the shape (it mirrors `ApiHost` and the Segment API); Medium for the Modbus header and
+  control word layout until a PLC has used it. **Status:** Implemented 2026-11-10 (the four modules and
+  `registers.py`, two test files, the `kafka` and `modbus` extras, the notices, the dev and test venvs, the
+  extension's prebundle list, `Reference/control-apis.md`, the Interoperability page, the spec's §4.3–4.6,
+  `AGENTS.md`, the lib readme; the same day: `GET /api/segment/servers` and `RegisterMap.markdown()` for
+  discovery, and the user page Asset Development › MQTT, Kafka and Modbus).
+  **Amended 2026-11-10 (the user's review):** the transports are **one family with the Segment API**, the segment
+  servers, in `control/segment/` (`servers.SegmentServer`, the base of every server, `SegmentApi(CoreApi,
+  SegmentServer)` included; `MessagingSegmentServer`; `MqttSegmentServer`, `KafkaSegmentServer`,
+  `ModbusSegmentServer`; `control/transport/` removed), meant **in place of** the Segment API, each a complete
+  server from the components (a shared engine only when a script wants several). **The latest value wins** by
+  default for MQTT and Kafka too (the newest commands per component since the last step, applied on the next,
+  through the engine's new command sources); `commands="queue"` keeps the Segment API's semantics; the Segment API
+  itself is the step-exact server. **Discovery without the Segment API:** the messaging servers' info HTTP server
+  (`InfoServer`, `http.server`, `/info` and the pages; Modbus on `port + 1` by default with `/map.md` and
+  `/map.json`). **OPC UA is excluded** from the lib and the extension (spec §4.6: distribution and the compiled
+  closure, not linking; a script needing a manual install into Kit's Python would fail on every normal
+  installation); use case 2 gets a separate package later. Verified: the lib suite, the strict docs build.
+
+## ADR-0051: ROS 2 through Isaac Sim's own bridge plus a shim; actuators owned by another system fail loudly
+- **Context:** robots a ROS 2 stack drives (MoveIt 2, ros2_control) must run the same stack in the digital cell and
+  the physical one; the research repository (`testbed-happiness/iss-proto-research`) built that on Isaac Sim's own
+  ROS 2 support (6.2's in-process ros2_control, Jazzy over Zenoh, Windows). An ISS ROS 2 transport would need custom
+  message packages built in a ROS workspace, a process with a ROS install, and a controller layer that ros2_control
+  already is, for an interface the real cell does not have. Two writers on one articulation need a rule. An asset
+  must be able to match a physical robot's topic structure.
+- **Decision (the user, 2026-11-10):**
+  - **No ISS ROS 2 transport.** `Ros2Bridge` (the extension, `amt.dtp.ise.ros2`) configures Isaac Sim's bridge from
+    the component declaration: a controller manager (`isaacsim.ros2.control`, the default) or the joint-state and
+    joint-command nodes per robot, the clock, and JSON publishers for the rest; one naming derived from the component's
+    ids (the lib's private `control._ros2` plan, tested), **overridable with an optional topic map** (a dict, or a JSON
+    or YAML file beside the script) so an asset matches a physical robot's topics and joint names exactly. The
+    ros2_control parameter file is generated by default (the joint names from the articulation, the physics rate, a
+    trajectory controller and a state broadcaster, goal tolerances) and may be supplied.
+  - **A robot handed to ROS 2 stays in every frame, read-only.** Its actuators are **owned** (`set_actuator_owner`);
+    a command for an owned actuator is refused **early** (HTTP 409 with `ACTUATOR_OWNED` and the owner; a
+    `CommandRejected` on the messaging servers) and, for a frame queued before the ownership changed, **fails the
+    whole component's write at the step** (`failed`, the typed error, the halt, the `frame_failed` status event):
+    never silent. The owner is in every server's info document.
+  - **The target** is Isaac Sim 6.2 with ROS 2 Jazzy over Zenoh on Windows, the only setup that can be verified
+    today; others may follow. **Amendment (2026-11-12):** over Zenoh a Zenoh router must be running before Isaac
+    Sim starts (`ros2 run rmw_zenoh_cpp rmw_zenohd` from a ROS 2 Jazzy install, or a container): Isaac Sim 6.2's ROS 2 environment defaults to Zenoh (`rmw_zenoh_cpp`, its `setup_ros_env` script), whose nodes find each other only through a Zenoh router, and 6.2 ships none: its bundled session configuration connects only to `tcp/localhost:7447` with multicast scouting off (V, `ise/isaac-sim/exts/isaacsim.ros2.core/jazzy/share/rmw_zenoh_cpp/config/DEFAULT_RMW_ZENOH_SESSION_CONFIG.json5`);
+    without a router every ROS 2 context in the process opens its own session and none sees the others (probe V:
+    no clock, no controller manager, no joint states, while the manager itself started). Fast DDS
+    (`RMW_IMPLEMENTATION=rmw_fastrtps_cpp`, bundled too) needs nothing else on one machine and is the fallback.
+  - **Performance:** the runtime data path is NVIDIA's unchanged; the shim's per-step cost is a joint-state read, a
+    set lookup and the JSON of the published transducers (bounded by `publish_every`); expected negligible, to be
+    measured in the first Tier 3 run with ROS 2.
+- **Alternatives:** an ISS ROS 2 transport with custom messages (rejected: §5.1 of the spec); dropping a ROS-driven
+  robot from the frames (rejected: observation and recording are what the segment keeps); ignoring an owned write
+  with a warning (rejected: silent); rclpy-free JSON publishing through the bridge's generic node (kept as the
+  fallback if the bundled rclpy proves unusable inside the extension ❓).
+- **Revisit if:** NVIDIA drops the bridge, a ROS 2 consumer needs ISS's typed contract, or the first Isaac Sim run
+  shows the controller manager cannot be set up from a behavior script's `on_play`.
+- **Confidence:** High for the bridge (run inside Isaac Sim); the Zenoh path needs the router above. **Status:**
+  Implemented 2026-11-10 in the lib (owners, the early and late checks, the plan, tests) and the extension
+  (`ros2.py`); **run inside Isaac Sim 2026-11-12** (Windows, Isaac Sim 6.2.0, the bundled ROS 2 Jazzy, headless):
+  with `rmw_fastrtps_cpp` the probe's 14 checks all pass (the clock, the controller manager under the planned
+  namespace with the generated parameter file, the joint-state broadcaster loaded, configured and activated through
+  the manager's services, joint states on the planned topic, the robot's actuals in every frame, the owned robot
+  refused by the engine, a clean stop); with `rmw_zenoh_cpp` and no router nothing is discovered (spec §5.6).
+
+## ADR-0052: Instructions, not transcripts; secrets stay out; bugs go to GitHub issues
+- **Context:** agents write the repo's knowledge base from conversations, and conversational wording drifts into
+  tracked files: quoted remarks, who-asked-for-what narrative, and rules phrased only as prohibitions. The next
+  agent needs the behavior to perform and its reason, and quotes and personal narrative don't belong in a shared
+  repository. The privacy rule named paths and usernames but not credentials or email addresses.
+- **Decision (the user, 2026-11-11):**
+  - Guidance is recorded as an instruction in the writer's own words (*when, do, because*), filed where it applies,
+    with prohibitions kept for hard limits and paired with the alternative; vague or problem-shaped guidance is
+    clarified first, or recorded as *unconfirmed* and raised as an open question. Provenance is a tag. Data (UI
+    labels, error messages, tool output, open-license text) is quoted freely within ADR-0026. Rules: `AGENTS.md`,
+    "Write instructions, not transcripts"; `flush` and `garden` follow them.
+  - Passwords, keys, tokens, email addresses and personal names stay out of tracked files (`AGENTS.md`, "Secrets
+    and personal identifiers"); placeholders, environment variables or gitignored config take their place.
+    `check-content.py` enforces the common forms in the same layers as ADR-0026 (the agent hook, `make`/CI, the
+    pre-commit hook): token formats, private keys, passwords in URLs, literals assigned to secret-named keys,
+    home-folder paths, email addresses, and, off CI, the machine's own username, hostname and git identity;
+    matched secrets are masked in its report. In the agent-facing docs it also flags guidance attributed to a person
+    or quoted in the first person (the patterns MTConnectExplorer's tests use; amended 2026-11-11). It also flags any other absolute drive-letter,
+    UNC or WSL path, as CellSmith's check and MTConnectExplorer's test do, with reviewed allowances for the Isaac Sim
+    install folders in the user docs and the tests of absolute-path handling (user decision, 2026-11-11).
+  - Bugs and work are tracked as GitHub issues (the symptom plus reproduction steps); the issue workflow is to be
+    defined, and the tooling assumes issues in the meantime. An agent drafts an issue and files it once the
+    user approves.
+- **Alternatives:** a bug ledger in the repo (rejected: ADR-0017, no project management in the repo); keeping
+  quoted guidance for its exact wording (rejected: the instruction is what the next agent acts on).
+- **Revisit if:** the GitHub issue workflow is defined (then `flush` and this entry name it).
+- **Confidence:** High. **Status:** Accepted.
+
+## ADR-0053: The coprocessor starts in the background, with a state, a status display and a bounded wait
+- **Context:** the extension started the coprocessor on Isaac Sim's main thread while it started itself: a 5 s
+  watch on the bundle and development paths, and the whole first-start install of the unbundled zip (minutes, with
+  Isaac Sim not responding). It then asked for the version once, 7 s after the launch. Measured 2026-11-30 on
+  Windows from the `windows-x86_64` zip: the first start of a freshly unpacked bundle takes about 12 s on its own
+  (1.2 s on the second start; 3.5 s when only the bytecode is missing), so that one question went unanswered, the
+  log said `Could not read the coprocessor's version`, and Tier 3's 10 s budget for the bundle failed on every run
+  from a zip, since it unzips afresh each time.
+- **Decision (the user, 2026-11-30):**
+  - **Background start.** The launcher's `start_background` returns at once; a worker thread installs when the
+    unbundled zip needs it, launches the process and asks for its version until it answers. The extension's start
+    and Isaac Sim's UI are never held by the coprocessor.
+  - **A state**, on the launcher: `stopped`, `installing`, `starting`, `ready`, `failed` (with the error). The log
+    carries every change, `GET /api/extension/coprocessor` on the Management API serves it (`disabled` when the
+    extension does not start the coprocessor), and the lib's `ManagementClient.extension_coprocessor()` reads it.
+  - **A request that needs the coprocessor waits for it, up to a limit** (60 s by default), then fails with the
+    reason (`CoProcessorNotReady`; HTTP 503 from a Management API route). Code in the extension gets its client
+    from `coprocessor.app.ready_client()` / `ready_client_async()`.
+  - **What the user sees, in the application:** a notification that stays until the coprocessor is ready, shown
+    at once for an install and after 2 s for a start that is slow, and a **window** when the start fails, with the
+    coprocessor's own message. The notification is the final form (the user, 2026-11-30, after seeing it and the
+    error window in the application; a modal progress window was the alternative, not taken). The display is one
+    small class (`ui/coprocessor_status.py`).
+  - **A coprocessor the extension does not start is announced:** with `autostart_coprocessor` off, the extension
+    logs a warning at its start and shows a warning notification for about 5 seconds once the application is
+    ready (the user, 2026-11-30: a settings file with the autostart off had looked like an install that did
+    nothing).
+  - **Limits:** the first-start install may run **15 minutes** before the start fails (its duration is the
+    network's); a launched process that has not answered after 180 s fails and is terminated.
+  - **Tier 3 budgets:** from a platform's bundle, **30 s for the first start and 10 s for a later start**; the test
+    measures both (it restarts the coprocessor once), from the launcher's own clock. 180 s for a first start from
+    the development venv, the install's own 900 s for the unbundled zip, 30 s for a later start of either.
+  - **The zips ship no bytecode.** `.pyc` files are specific to one CPython minor version (the magic number in
+    their header; [PEP 3147](https://peps.python.org/pep-3147/)), so shipping them would tie each zip to the exact
+    Python of one Isaac Sim, for about 2 of the 12 seconds, and add size; the rest of the first start is the first
+    read of about 4,900 new files, which nothing in the zip can remove.
+  - **The unbundled zip stays** for now (the small download, the fallback when a bundle folder is missing, a
+    platform without a bundle); whether to drop it is decided later.
+  - **A common error channel is planned, not built:** errors that today reach only the log (a failed coprocessor
+    start is one) are to be reported through the Management API as well, so that an instance without a GUI can be
+    diagnosed remotely. The draft is in the local scratch docs; the code marks the two places that would report
+    to it with `NOTE (error channel, planned)`.
+- **Alternatives:** keep the blocking start and raise the budget (rejected: the install still freezes Isaac Sim
+  for minutes, and nothing tells the user why); fail a request at once while the coprocessor starts (rejected:
+  every caller would have to retry); ship bytecode (rejected, above); a modal progress window from the start
+  (deferred: it blocks the user although the start no longer does).
+- **Revisit if:** the unbundled zip is dropped
+  (then `installing` and its timeout go); the error channel is built.
+- **Confidence:** High for the mechanism (Tier 1 tests of every state and failure; Tier 3 from the checkout and
+  from the Windows zip, 2026-11-30; the install from the unbundled zip, the notification and the error window seen
+  in the application by the user the same day). **Status:** Implemented 2026-11-30.

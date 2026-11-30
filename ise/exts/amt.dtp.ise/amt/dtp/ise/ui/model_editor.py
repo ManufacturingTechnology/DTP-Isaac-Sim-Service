@@ -34,7 +34,7 @@ import pxr.Usd
 
 from .core import Renderable, ExtensionWindow
 from amt.dtp.iss.logging import _logger
-from amt.dtp.iss.models.editing import (
+from amt.dtp.iss.models._editing import (
     default_value,
     is_list_annotation,
     item_title,

@@ -55,7 +55,7 @@ IF "!WHEEL!"=="" (
     IF "%~1"=="" pause
     exit /b 1
 )
-.\venv-windows-test\Scripts\python.exe -m pip install "!WHEEL![server,usd]" pytest pytest-timeout -c "!CONSTRAINTS!" || (
+.\venv-windows-test\Scripts\python.exe -m pip install "!WHEEL![server,usd,kafka,modbus]" pytest pytest-timeout -c "!CONSTRAINTS!" || (
     echo Error: Could not install !WHEEL! in the lib test venv
     IF "%~1"=="" pause
     exit /b 1

@@ -27,6 +27,13 @@ lib_src_rel = ../../../../../$(lib_src)
 lib_dst = $(prebundle)/amt/dtp/iss
 lib_wheel_dir = ../iss/dist
 lib_wheel = $(lib_wheel_dir)/amt_dtp_iss-*.whl
+# Our own wheels are installed BY NAME from their dist/ folders (`--no-index --find-links`), never by path: for a
+# path or a URL pip writes a direct_url.json into the .dist-info with the wheel's absolute path on the build host
+# (PEP 610, https://peps.python.org/pep-0610/), which would ship the builder's home folder in every zip (found
+# 2026-11-30). The root `make check` verifies it (`artifact-check`). pip normalizes the version (0.1.0-alpha.4 is
+# 0.1.0a4), and an exact pin admits a pre-release.
+lib_requirement = amt-dtp-iss==$(build_version)
+coproc_requirement = amt-dtp-iscp==$(build_version)
 # coprocessor source (master copy) and destination
 # coproc_src_rel is relative to coproc_dst
 coproc_src = ../iscp
@@ -141,7 +148,8 @@ package: $(prebundle) $(constraints)
 		|| { echo "extension: $(docs_src)/ has no built site; run \`make\` at the repository root (it builds the docs first)" >&2; exit 1; }
 #	Install the lib wheel into pip_prebundle next to the prebundled packages, without its dependencies (Isaac Sim
 #	bundles them). pip writes the .dist-info too, so `importlib.metadata.version("amt-dtp-iss")` works in Isaac.
-	$(pip) install --no-deps $(lib_wheel) --target "$(prebundle)"
+#	By name, from the lib's dist/ folder (see lib_requirement above: no direct_url.json).
+	$(pip) install --no-deps --no-index --find-links "$(lib_wheel_dir)" "$(lib_requirement)" --target "$(prebundle)"
 #	Create the coprocessor directory
 	mkdir "$(coproc_dst)"
 #	Copy the docs site into the extension
@@ -189,14 +197,14 @@ bundles: $(addprefix bundle-,$(PLATFORMS))
 bundle-%: $(constraints)
 	@test -n "$(pip_tags_$*)" || { echo "extension: no pip platform tags for '$*': add pip_tags_$* to ise/makefile" >&2; exit 1; }
 	mkdir -p "$(wheel_cache)/$*"
-	$(pip) download -q --no-index --find-links "$(wheel_cache)/$*" --find-links "$(lib_wheel_dir)" \
-		$(coproc_wheel) $(pip_tags_$*) $(pip_select) -d "$(wheel_cache)/$*" \
-	|| $(pip) download --find-links "$(wheel_cache)/$*" --find-links "$(lib_wheel_dir)" \
-		$(coproc_wheel) $(pip_tags_$*) $(pip_select) -d "$(wheel_cache)/$*"
+	$(pip) download -q --no-index --find-links "$(wheel_cache)/$*" --find-links "$(lib_wheel_dir)" --find-links "$(coproc_src)/dist" \
+		"$(coproc_requirement)" $(pip_tags_$*) $(pip_select) -d "$(wheel_cache)/$*" \
+	|| $(pip) download --find-links "$(wheel_cache)/$*" --find-links "$(lib_wheel_dir)" --find-links "$(coproc_src)/dist" \
+		"$(coproc_requirement)" $(pip_tags_$*) $(pip_select) -d "$(wheel_cache)/$*"
 	rm -f "$(wheel_cache)/$*"/amt_dtp_*.whl
 	rm -rf "$(site)$*"
-	$(pip) install -q --no-index --find-links "$(wheel_cache)/$*" --find-links "$(lib_wheel_dir)" --no-compile \
-		$(coproc_wheel) $(pip_tags_$*) $(pip_select) --target "$(site)$*"
+	$(pip) install -q --no-index --find-links "$(wheel_cache)/$*" --find-links "$(lib_wheel_dir)" --find-links "$(coproc_src)/dist" --no-compile \
+		"$(coproc_requirement)" $(pip_tags_$*) $(pip_select) --target "$(site)$*"
 	rm -rf "$(site)$*/bin" "$(site)$*/Scripts"
 #	(An EMPTY scipy-1.17.1-cp312-cp312-win_amd64.whl file sits in the Windows bundle: scipy's own Windows wheel
 #	contains that zero-byte entry and lists it in its RECORD, V 2026-11-03. It is the wheel's content, so it stays.)

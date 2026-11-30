@@ -52,7 +52,7 @@ $(constraints): ../ise/exts/amt.dtp.ise/config/isaac-sim.toml $(record_script)
 # record's constraints (Tier 1 then also checks the pins against the record: tests/test_isaac_record.py).
 test: build $(constraints)
 	test -d venv-linux-test || python3 -m venv venv-linux-test
-	venv-linux-test/bin/pip install "$$(ls dist/*.whl)[server,usd]" pytest pytest-timeout -c $(constraints)
+	venv-linux-test/bin/pip install "$$(ls dist/*.whl)[server,usd,kafka,modbus]" pytest pytest-timeout -c $(constraints)
 #	Same version number, new contents: reinstall our package itself (the test venv is kept between runs)
 	venv-linux-test/bin/pip install --force-reinstall --no-deps "$$(ls dist/*.whl)"
 	venv-linux-test/bin/pytest tests
@@ -90,6 +90,6 @@ venv-linux/touchfile: pyproject.toml
 #	Create a virtual environment if it doesn't exist
 	test -d venv-linux || python3 -m venv venv-linux
 #	Install package with regular and dev dependencies from pyproject.toml
-	venv-linux/bin/pip install -e ".[dev]"
+	venv-linux/bin/pip install -e ".[dev,kafka,modbus]"
 #	Signal that venv-linux has been updated due to pyproject.toml change
 	touch venv-linux/touchfile

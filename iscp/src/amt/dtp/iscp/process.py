@@ -17,7 +17,7 @@ from . import __version__
 from .geometry import *
 from amt.dtp.iss.geometry import FaceRefiner
 from amt.dtp.iss.models import FaceGeometry
-from amt.dtp.iss.clients.coprocessor import *
+from amt.dtp.iss.client.coprocessor import *
 
 
 

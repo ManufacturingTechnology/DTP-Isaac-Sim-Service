@@ -1,11 +1,12 @@
 """Transducers (sensors and actuators on prims) and automation components (sets of transducers that one
-segment controls; ``AutomationComponent``)."""
+segment controls; ``AutomationComponent``).
+
+The parts that need no stage live in the lib (`amt.dtp.iss.control.transducer.declarations`, since 2026-11-10): the
+transducer interfaces (`TransducerBase`, `SensorBase`, `ActuatorBase`), the declarations (`transducer`, `ref`,
+`asset`, re-exported here) and their collection (`DeclarativeComponentBase`). Here: the prim, and the prim paths.
+"""
 import builtins
-import inspect
-import os
-import typing
-from abc import ABC, abstractmethod
-from typing import Any, Callable, ClassVar, Dict, Generic, List, Mapping, Optional, Sequence, Tuple, Type, TypeVar
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Type, TypeVar
 
 from pydantic import BaseModel
 
@@ -17,7 +18,6 @@ import pxr.Usd
 
 from amt.dtp.iss.control.component import (
     GENERATED_MODULE_RESERVED_NAMES,
-    AutomationComponentBase,
     ComponentDefinitionError,
     ComponentWriteError,
     ModelFieldSpec,
@@ -26,6 +26,15 @@ from amt.dtp.iss.control.component import (
     id_problem,
     path_to_id,
     to_class_name,
+)
+from amt.dtp.iss.control.transducer.declarations import (  # noqa: F401 (transducer, ref, asset: the scripts' API)
+    ActuatorBase,
+    DeclarativeComponentBase,
+    SensorBase,
+    TransducerBase,
+    asset,
+    ref,
+    transducer,
 )
 
 
@@ -45,188 +54,40 @@ def _resolve_prim(prim: pxr.Usd.Prim | pxr.Sdf.Path | str) -> pxr.Usd.Prim:
     return prim
 
 
-class Transducer(ABC):
-    """Base of sensors and actuators: a prim, and an optional name.
+class Transducer(TransducerBase):
+    """Base of sensors and actuators on a prim: the prim, and an optional name (`TransducerBase`).
 
-    The name is the prefix of the transducer's dynamically created model classes (e.g. an
-    ArticulationTransducer named ``Mill`` has a command model ``Mill_Commands``). Without a
-    name, the prefix comes from the prim path; an AutomationComponent names an unnamed transducer
-    after its id.
+    Without a name, the prefix of the transducer's model classes comes from the prim path; an AutomationComponent
+    names an unnamed transducer after its id.
     """
 
     def __init__(self, prim: pxr.Usd.Prim | pxr.Sdf.Path | str, name: Optional[str] = None):
+        super().__init__(name)
         self._prim: pxr.Usd.Prim = _resolve_prim(prim)
-        if name is not None:
-            if not isinstance(name, str) or not name.isidentifier():
-                raise ValueError(
-                    f"name {name!r} must be a valid Python identifier (letters, digits, and '_'), because it "
-                    f"prefixes model class names"
-                )
-        self._name: Optional[str] = name
-        self._dynamic_models: Dict[str, Type[BaseModel]] = {}
 
     @property
     def prim(self) -> pxr.Usd.Prim:
         return self._prim
 
     @property
-    def name(self) -> Optional[str]:
-        return self._name
-
-    @property
-    def model_prefix(self) -> str:
-        """Prefix of this transducer's dynamically created model class names: its name, or its
-        prim path converted to an id (``/World/Mill`` -> ``World_Mill``)."""
-        return self._name if self._name is not None else path_to_id(self._prim.GetPath())
-
-    # ---- configuration (acyclic, optional) ---------------------------------------------------
-
-    @property
-    def config_model_type(self) -> Optional[Type[BaseModel]]:
-        """The model of this transducer's configuration, or None (the default) if it has none.
-
-        Configuration is acyclic: parameters read and changed on request (e.g. drive gains or a
-        tool offset) rather than once per simulation step like actual values and commands. Override to return a model class. Return the same class every time: the schema is
-        fixed for the transducer's lifetime, only the values change (build a dynamic model with
-        ``_dynamic_model("config", build)``). To allow partial writes, give its fields a default of
-        None and apply only ``value.model_fields_set`` in :meth:`config_write`.
-        """
-        return None
-
-    def config_read(self) -> Optional[BaseModel]:
-        """The current configuration, an instance of :attr:`config_model_type` (None if it has none)."""
-        return None
-
-    def config_write(self, value: BaseModel) -> None:
-        """Apply a configuration, an instance of :attr:`config_model_type`. Raise (e.g. ValueError)
-        if it can't be applied."""
-        raise NotImplementedError(f"{self!r} has no configuration")
-
-    def _assign_default_name(self, name: str) -> None:
-        """Name the transducer, unless it already has a name or has already built (and so
-        named) its dynamic models."""
-        if self._name is None and not self._dynamic_models:
-            self._name = name
-
-    def _dynamic_model(self, key: str, build: Callable[[], Type[BaseModel]]) -> Type[BaseModel]:
-        """A dynamically created model type, built on first use and cached. Building lazily lets
-        an AutomationComponent name the transducer before the model class names are fixed."""
-        model = self._dynamic_models.get(key)
-        if model is None:
-            model = build()
-            self._dynamic_models[key] = model
-        return model
+    def default_model_prefix(self) -> str:
+        """The prim path converted to an id (``/World/Mill`` -> ``World_Mill``)."""
+        return path_to_id(self._prim.GetPath())
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}('{self._prim.GetPath()}')"
 
 
-# --8<-- [start:Sensor]
-class Sensor(Transducer, Generic[T]):
-
-    @property
-    def actual_model_schema(self) -> Dict[str, Any]:
-        return self.actual_model_type.model_json_schema()
-
-    @property
-    @abstractmethod
-    def actual_model_type(self) -> Type[BaseModel]:
-        """The model of the values this sensor measures."""
-        raise NotImplementedError()
-
-    @abstractmethod
-    def sensor_read(self) -> Optional[T]:
-        """Read the actual values (None when no sample is available this step)."""
-        raise NotImplementedError()
-# --8<-- [end:Sensor]
+class Sensor(Transducer, SensorBase[T]):
+    """A sensor on a prim: `Transducer` plus the lib's `SensorBase` (`actual_model_type`, `sensor_read`)."""
 
 
-# --8<-- [start:Actuator]
-class Actuator(Transducer, Generic[T]):
-
-    @property
-    def command_model_schema(self) -> Dict[str, Any]:
-        return self.command_model_type.model_json_schema()
-
-    @property
-    @abstractmethod
-    def command_model_type(self) -> Type[BaseModel]:
-        """The model of the commands this actuator accepts."""
-        raise NotImplementedError()
-
-    @abstractmethod
-    def actuator_write(self, value: T) -> None:
-        """Apply a command (its targets)."""
-        raise NotImplementedError()
-
-    @abstractmethod
-    def actuator_read(self) -> T:
-        """Read back the targets in effect."""
-        raise NotImplementedError()
-# --8<-- [end:Actuator]
+class Actuator(Transducer, ActuatorBase[T]):
+    """An actuator on a prim: `Transducer` plus the lib's `ActuatorBase` (`command_model_type`, `actuator_write`,
+    `actuator_read`)."""
 
 
-class _TransducerDeclaration:
-    """A transducer declared in the body of an AutomationComponent subclass (see :func:`transducer`)."""
-
-    def __init__(self, path: Optional[str], name: Optional[str], description: Optional[str],
-                 transducer_type: Optional[type], kwargs: Dict[str, Any]):
-        self.path = path
-        self.name = name
-        self.description = description
-        self.transducer_type = transducer_type
-        self.kwargs = kwargs
-        self.attribute: str = ""
-
-
-class _TransducerRef:
-    def __init__(self, attribute: str):
-        self.attribute = attribute
-
-
-class _AssetPath:
-    def __init__(self, relative_path: str):
-        self.relative_path = relative_path
-
-
-def transducer(
-    path: Optional[str] = None,
-    *,
-    name: Optional[str] = None,
-    description: Optional[str] = None,
-    type: Optional[type] = None,
-    **kwargs: Any,
-) -> Any:
-    """Declare a transducer in the body of an :class:`AutomationComponent` subclass. The attribute name
-    is the transducer's id, and the attribute's annotation is its class::
-
-        class MillCell(AutomationComponent):
-            mill: ArticulationTransducer = transducer("Mill", name="Mill")
-            probe: DistanceSensor = transducer("/World/Shared/Probe", maximum_distance=0.5)
-
-    :param path: The prim path. A path starting with '/' is absolute; any other path is relative
-        to the component's ``prim`` (``..`` is allowed, and ``.`` is the prim itself). None for transducers that aren't
-        constructed from a prim (e.g. a ToolChanger, which is constructed from its robot).
-    :param name: The transducer's name (the prefix of its model class names); defaults to the id.
-    :param description: Shown in the API docs for this transducer's field.
-    :param type: The transducer class, if the attribute has no annotation.
-    :param kwargs: Other constructor arguments. Use :func:`ref` to pass another transducer of
-        the component, and :func:`asset` for a file next to the component's module.
-    """
-    return _TransducerDeclaration(path, name, description, type, kwargs)
-
-
-def ref(attribute: str) -> Any:
-    """Pass another transducer of the same component (declared earlier) as a constructor argument."""
-    return _TransducerRef(attribute)
-
-
-def asset(relative_path: str) -> Any:
-    """Pass a file path relative to the module that defines the AutomationComponent subclass."""
-    return _AssetPath(relative_path)
-
-
-class AutomationComponent(AutomationComponentBase):
+class AutomationComponent(DeclarativeComponentBase):
     """An automation component: a set of sensors and actuators (transducers), each with an id, that it
     owns exclusively.
 
@@ -256,49 +117,6 @@ class AutomationComponent(AutomationComponentBase):
     Every problem with the definition (invalid ids, colliding ids or model class names, bad
     paths) is reported at once in a :class:`ComponentDefinitionError`.
     """
-
-    _declared_name: ClassVar[Optional[str]] = None
-    _declared_description: ClassVar[Optional[str]] = None
-    _declared_version: ClassVar[Optional[str]] = None
-    _declarations: ClassVar[Dict[str, _TransducerDeclaration]] = {}
-    _declaring_file: ClassVar[Optional[str]] = None
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        # name/description/version class attributes would shadow the properties of the same
-        # names; move them aside.
-        for key in ("name", "description", "version"):
-            value = cls.__dict__.get(key)
-            if isinstance(value, str):
-                setattr(cls, f"_declared_{key}", value)
-                delattr(cls, key)
-        doc = cls.__dict__.get("__doc__")
-        if doc and cls.__dict__.get("_declared_description") is None:
-            cls._declared_description = inspect.cleandoc(doc)
-
-        declarations = dict(cls._declarations)
-        for attribute, value in list(cls.__dict__.items()):
-            if isinstance(value, _TransducerDeclaration):
-                value.attribute = attribute
-                declarations[attribute] = value
-        cls._declarations = declarations
-        cls._declaring_file = cls._find_declaring_file()
-
-    @classmethod
-    def _find_declaring_file(cls) -> Optional[str]:
-        """The file of the module that defines this class (for :func:`asset` paths)."""
-        try:
-            return inspect.getfile(cls)
-        except (TypeError, OSError):
-            pass
-        # Behavior scripts may be loaded without registering their module in sys.modules; find the
-        # module's globals among the frames that are creating this class.
-        frame = inspect.currentframe()
-        while frame is not None:
-            if frame.f_globals.get("__name__") == cls.__module__ and frame.f_globals.get("__file__"):
-                return frame.f_globals["__file__"]
-            frame = frame.f_back
-        return None
 
     def __init__(
         self,
@@ -460,8 +278,9 @@ class AutomationComponent(AutomationComponentBase):
         return result
 
     def _build_declared(self, subject: str, prim: Any, descriptions: Dict[str, Optional[str]]) -> Dict[str, Transducer]:
+        """Construct the declared transducers: the classes and the problems with them from the lib, the prim paths
+        resolved against ``prim`` here."""
         cls = type(self)
-        problems: List[str] = []
         prim_path: Optional[pxr.Sdf.Path] = None
         if prim is not None:
             if isinstance(prim, pxr.Usd.Prim):
@@ -471,27 +290,10 @@ class AutomationComponent(AutomationComponentBase):
             if prim_path.isEmpty or not prim_path.IsAbsolutePath():
                 raise ValueError(f"{cls.__name__}: prim {str(prim)!r} must be an absolute prim path")
 
-        try:
-            hints = typing.get_type_hints(cls)
-        except Exception:
-            hints = {}
-
+        types_, problems = cls.declared_transducer_types()
         paths: Dict[str, Optional[str]] = {}
-        types_: Dict[str, type] = {}
         for attribute, declaration in cls._declarations.items():
             label = f"{cls.__name__}.{attribute}"
-            problem = id_problem(attribute)
-            if problem is not None:
-                problems.append(f"{label}: {problem}.\nFix: rename the attribute.")
-            transducer_type = declaration.transducer_type or hints.get(attribute)
-            if not (isinstance(transducer_type, type) and issubclass(transducer_type, (Sensor, Actuator))):
-                problems.append(
-                    f"{label}: can't tell which transducer class to construct (the annotation is "
-                    f"{transducer_type!r}).\nFix: annotate the attribute with the transducer class, e.g. "
-                    f"'{attribute}: DistanceSensor = transducer(...)', or pass type=..."
-                )
-            else:
-                types_[attribute] = transducer_type
             if declaration.path is None:
                 paths[attribute] = None
                 continue
@@ -524,20 +326,9 @@ class AutomationComponent(AutomationComponentBase):
             raise ComponentDefinitionError(subject, problems)
 
         built: Dict[str, Transducer] = {}
-        base_dir = os.path.dirname(cls._declaring_file) if cls._declaring_file else os.getcwd()
         for attribute, declaration in cls._declarations.items():
             label = f"{cls.__name__}.{attribute}"
-            kwargs: Dict[str, Any] = {}
-            for key, value in declaration.kwargs.items():
-                if isinstance(value, _TransducerRef):
-                    if value.attribute not in built:
-                        raise ComponentDefinitionError(subject, [
-                            f"{label}: ref({value.attribute!r}) must name a transducer declared before '{attribute}'."
-                        ])
-                    value = built[value.attribute]
-                elif isinstance(value, _AssetPath):
-                    value = os.path.join(base_dir, value.relative_path)
-                kwargs[key] = value
+            kwargs = cls.declared_arguments(subject, declaration, built)
             transducer_type = types_[attribute]
             args = [] if paths[attribute] is None else [paths[attribute]]
             try:
@@ -673,4 +464,3 @@ class AutomationComponent(AutomationComponentBase):
 
     def get_actuator(self, id: str) -> Actuator:
         return self._actuators[id]
-

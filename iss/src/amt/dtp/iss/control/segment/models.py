@@ -42,6 +42,7 @@ class ErrorCode:
     QUEUE_CHANGED = "QUEUE_CHANGED"
     PATH_TOLERANCE = "PATH_TOLERANCE"
     GOAL_TOLERANCE = "GOAL_TOLERANCE"
+    ACTUATOR_OWNED = "ACTUATOR_OWNED"
 
 
 def error_code(ex: BaseException, default: str) -> str:
@@ -305,6 +306,9 @@ class ComponentDescription(BaseModel):
     sensors: List[str] = Field(title="Sensors", description="The sensor ids (fields of its actuals).")
     actuators: List[str] = Field(title="Actuators", description="The actuator ids (fields of its commands).")
     configurable: bool = Field(title="Configurable", description="Whether the component has a configuration.")
+    owners: Dict[str, str] = Field(default_factory=dict, title="Owners", description="Actuators another system commands "
+                                   "(actuator id -> owner, e.g. a robot that ROS 2 drives): the segment refuses commands "
+                                   "for them (ACTUATOR_OWNED) and keeps reading their actuals.")
 
 
 class SegmentInfo(BaseModel):
@@ -342,6 +346,8 @@ class SegmentInfo(BaseModel):
                     "targets hold, velocity-driven actuators keep moving). The RobotAPI's clear can also decelerate robots.")
     config_revision: int = Field(title="Configuration Revision")
     buffer: BufferHeader = Field(title="Retransmission Buffer")
+    extras: Dict[str, Any] = Field(default_factory=dict, title="Extras", description="What else serves this segment, by name: "
+                                   "e.g. `ros2`, the ROS 2 bridge's topics, controller managers and joint names.")
 
 
 class SegmentPreviewInfo(SegmentInfo):

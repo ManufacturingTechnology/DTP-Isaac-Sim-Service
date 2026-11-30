@@ -99,6 +99,22 @@ class ComponentDefinitionError(ValueError):
         super().__init__(message)
 
 
+class ActuatorOwnedError(Exception):
+    """A command names an actuator another system owns (e.g. a robot that ROS 2 drives): the segment refuses it,
+    at intake (`SegmentEngine.check_owners`) and at the step. ``owned`` lists (component, transducer, owner)."""
+
+    error_code = "ACTUATOR_OWNED"
+
+    def __init__(self, owned: Sequence[Tuple[str, str, str]]):
+        self.owned: List[Tuple[str, str, str]] = list(owned)
+        component, transducer, owner = self.owned[0]
+        self.component = component
+        self.transducer = transducer
+        self.owner = owner
+        super().__init__("; ".join(f"'{c}.{t}' is commanded by {o}" for c, t, o in self.owned)
+                         + ". Fix: do not write it through the segment while that system owns it.")
+
+
 class ComponentWriteError(Exception):
     """Writing an automation component's commands (or configuration) failed for one or more
     transducers. Every transducer in the write was attempted: the ones not in ``errors`` were written."""
@@ -421,6 +437,30 @@ class AutomationComponentBase(ABC):
     @property
     def sensor_ids(self) -> List[str]:
         return list(self.actual_model.model_fields)
+
+    # ---- actuator owners (another system commands them; the segment refuses commands for them) ----------
+
+    @property
+    def actuator_owners(self) -> Dict[str, str]:
+        """Actuator id -> the name of the system that owns it (e.g. ``"ros2"``), for actuators the segment must
+        not command; empty by default. The segment keeps reading their actuals."""
+        return dict(getattr(self, "_actuator_owners", {}))
+
+    def actuator_owner(self, id: str) -> Optional[str]:
+        return self.actuator_owners.get(id)
+
+    def set_actuator_owner(self, id: str, owner: Optional[str]) -> None:
+        """Hand an actuator to another system (``owner``, a short name), or back to the segment (None)."""
+        if id not in self.actuator_ids:
+            raise KeyError(f"{self.name}: no actuator {id!r} (actuators: {self.actuator_ids})")
+        if owner is not None and (not isinstance(owner, str) or not owner.strip()):
+            raise TypeError("owner must be a non-empty str, or None")
+        owners = dict(getattr(self, "_actuator_owners", {}))
+        if owner is None:
+            owners.pop(id, None)
+        else:
+            owners[id] = owner
+        self._actuator_owners = owners
 
     @property
     def actuator_ids(self) -> List[str]:

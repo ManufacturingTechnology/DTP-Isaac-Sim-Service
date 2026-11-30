@@ -36,7 +36,7 @@ IF NOT EXIST "venv-windows\Scripts\python.exe" (
 :: Install when pyproject.toml changed since the last install
 fc /b pyproject.toml venv-windows\pyproject.toml >NUL 2>&1 || (
     echo Installing lib requirements...
-    .\venv-windows\Scripts\python.exe -m pip install -e ".[dev]" || (
+    .\venv-windows\Scripts\python.exe -m pip install -e ".[dev,kafka,modbus]" || (
         echo Error: Could not install the lib in its venv
         IF "%~1"=="" pause
         exit /b 1

@@ -16,7 +16,7 @@ library end effectors. Decisions: ADR-0010 to ADR-0016, ADR-0022 to ADR-0024; de
 
 | Module | Contents |
 |---|---|
-| lib `control.host` | `ApiHost` (ADR-0024): the server-on-its-own-thread base of `CoreApi`, `KinematicsApi`, and the extension's ISE `ApiController` |
+| lib `control.host` | `ApiHost` (ADR-0024): the server-on-its-own-thread base of `CoreApi`, `KinematicsApi`, and the extension's `ManagementApi` |
 | lib `control.transducer.models.pose` (re-exported by `transducer.models`) | `Vector3`, `Quaternion` (after-validator normalizes; zero and non-finite rejected), `Pose`, `FramedPose`, `poses_to_arrays`; converters and algebra (spec § Pose Models; ADR-0014) |
 | lib `control.transducer.models.robot` | `ManipulatorRobotActuatorPose` with `position: Vector3`, `orientation: Quaternion` (numpy arrays are rejected on the wire and in Python); `to_numpy()`, `from_numpy(position, wxyz, frame_of_reference)` |
 | lib `control.motion.kinematics` | `KinematicsSolver` (ABC; SI units; `fk`, `ik` with continuity seeding, unwrap, FK-measured errors; `set_frames`, `revision`; `jacobian` (numerical by default, `_jacobian` hook), `self_collision` / `collision_spheres` (`_self_collision` / `_collision_spheres` hooks, `UNSUPPORTED` by default), `capabilities`; `joints_from_wire` / `joints_to_wire`; `limit_violation`), `JointInfo`, `IkSolution`, `KinematicsError(code)`, `PLACEHOLDER_VELOCITY = 1000`, `to_wire` / `from_wire`, `plausible_limit` |
@@ -34,8 +34,9 @@ library end effectors. Decisions: ADR-0010 to ADR-0016, ADR-0022 to ADR-0024; de
 | extension `amt.dtp.ise.robot.planning` | `CuMotionMotionPlanner(solver, tool_frame, config, mesh_max_overshoot)` (lazy world rebuild on obstacle or frame changes; seed per attempt; `min_distance`), `cumotion_planner_factory`, `stage_obstacles(stage, roots, exclude, colliders_only)` |
 | extension `amt.dtp.ise.robot.endeffector` | `build_combination_solvers(urdf, xrdf, combinations, fragments, cache_dir, include_bare="none")` → `(solvers, merged paths)`, `validate_combination(solver, sites, q, tolerances)`, `usd_site_poses(stage, robot_root, names, base_pose)` |
 | extension `amt.dtp.ise.robot.base` | `usd_base_pose(prim)`: world pose of the robot root prim from USD (fixed bases) |
-| extension `amt.dtp.ise.service.kinematics` | `KinematicsService(Service)`: started after `ApiService` in `extension.py`; serves `KinematicsApi({"cumotion": cumotion_solver_factory}, planner_factories={"cumotion": cumotion_planner_factory})` on `kinematics_service_port` (lib `ApplicationConfiguration`, default 8014); a start failure is logged, shown in a `MessageWindow` ("Error Report", scheduled for the next update; the UI modules are imported only then, so the service imports nothing from Omniverse), and the extension continues; stop deletes every solver and its files |
-| extension `api/core.py` | `ApiController(ApiHost)` (ADR-0024): routes under `/api` from a `ServiceAPIRouter`, the static docs at `/`, `run_coro_on_isaac_loop` = `run_coro_on_main_loop`, a start failure logged |
+| extension `amt.dtp.ise.service.kinematics` | `KinematicsService(Service)`: started after `ManagementService` in `extension.py`; serves `KinematicsApi({"cumotion": cumotion_solver_factory}, planner_factories={"cumotion": cumotion_planner_factory})` on `kinematics_service_port` (lib `ApplicationConfiguration`, default 8014); a start failure is logged, shown in a `MessageWindow` ("Error Report", scheduled for the next update; the UI modules are imported only then, so the service imports nothing from Omniverse), and the extension continues; stop deletes every solver and its files |
+| extension `ros2.py` | `Ros2Bridge(SegmentServer)` (ADR-0051; run inside Isaac Sim 2026-11-12 on Windows with Fast DDS, every probe check passing; over Zenoh a router must run, spec §5.6): hands a component's articulations to Isaac Sim's own ROS 2 support (a `isaacsim.ros2.control` controller manager per robot, or the joint-state and joint-command nodes), the clock, JSON publishers for the rest; marks the robots' actuators owned by `ros2` in the engine; the plan from the lib's `control._ros2`, overridable with a topic map |
+| extension `management/core.py` | `ManagementApi(ApiHost)` (ADR-0024): routes under `/api` from a `ServiceAPIRouter`, the static docs at `/`, `run_coro_on_isaac_loop` = `run_coro_on_main_loop`, a start failure logged |
 
 **Preview features (deferred):** `RobotApi(..., preview_features=False)` by default: the compile route
 takes only `[RobotCommand]`, `RobotApi.compile(start=/dt=)` raises `RobotCompileError` (400), and the compile answer
@@ -124,11 +125,11 @@ extension: `KinematicsService`, port 8014, `/api/docs`. A `RobotApi` serves the 
   a real `AutomationComponent`); `kinematics_service_probe.py` (12 checks over HTTP, incl. the extension
   `KinematicsService` with the configuration stubbed); `upper_layer_harness.py` (8 checks: planner, shapes, GIL,
   `stage_obstacles` on an in-memory stage, the compiler on the UR10, UR10 and MR-A1 combinations with USD-Site
-  validation, the ISE `ApiController` with `omni.services` stubbed); `demo_harness.py` runs the alpha testbeds'
+  validation, the `ManagementApi` with `omni.services` stubbed); `demo_harness.py` runs the alpha testbeds'
   MR-A1 script and client (a RobotApi with a cuMotion solver and a stage-obstacle planner; a planner setup failure
   is raised from `on_play`, so playing stops with the error window, the user's choice; the client shows blended
   PTP, LIN, CIRC, IK checks, a rejected unreachable target, and a planned move) and passes.
-- **Not yet run inside Isaac Sim:** planning in a live scene, the ISE API on `ApiHost` in Kit, the kinematics
+- **Not yet run inside Isaac Sim:** planning in a live scene, the Management API on `ApiHost` in Kit, the kinematics
   service and the other services starting in a real Kit session (and its Swagger page there), the actuator's
   solver-backed FK/IK and `set_flange_frame` (verified offline only).
 
@@ -165,7 +166,7 @@ do not.
     to it, and `_solve_ik` uses `solver.solve_ik_native`. Verified offline (extension harness), not yet in Isaac Sim.
   - XRDF `tool_frames` are mandatory; the first is the flange frame and should be `tool0`, the flange face.
   - `set_tcp(position, orientation=None)` / `clear_tcp()` add or move an XRDF `add_frame` named `tcp` under the
-    flange frame, then reload (~0.2 ms). The user chose `set_tcp`/`clear_tcp` over separate add/set methods.
+    flange frame, then reload (~0.2 ms). One pair, `set_tcp`/`clear_tcp`, rather than separate add and set methods (user decision).
   - `actuator_write` takes `frame_of_reference` "local" (robot base) or "global" (world).
   - `set_flange_frame(position, orientation=None)` / `clear_flange_frame()` (user-requested): override `tool0`
     with an XRDF `add_frame` `flange_override` under the XRDF flange frame. `flange_frame` /

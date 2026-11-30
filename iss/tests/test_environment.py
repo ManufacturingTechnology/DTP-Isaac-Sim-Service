@@ -7,7 +7,7 @@ import zipfile
 
 import pytest
 
-from amt.dtp.iss.clients import service as apiclient
+from amt.dtp.iss.client import management as apiclient
 from amt.dtp.iss.packaging.environment import (PackageValidationError, archive, extract, get_environment_usd_path,
                                          validate_directory)
 

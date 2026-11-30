@@ -48,15 +48,18 @@ The available APIs are:
 | Name | Documentation | Description |
 |---|---|---|
 | Isaac Sim | [http://localhost:8011/docs](http://localhost:8011/docs) | An API provided natively by Isaac Sim. |
-| [Isaac Sim Extension (ISE)](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/ise) | [http://localhost:8012/api/docs](http://localhost:8012/api/docs) | An API for remotely interacting with AMT DTP Testbeds. |
+| [Management API](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/ise) | [http://localhost:8012/api/docs](http://localhost:8012/api/docs) | The extension's management plane: the application and the extension (versions, configuration), the timeline, environments, assets and workpieces. What an external system (an orchestrator, a script, a person) uses to set up and drive a simulation session; machine control is the [control APIs](../Asset Development/050-Segments-and-Control-APIs.md). Python client: `ManagementClient` (below). |
 | [Isaac Sim Co-Processor (ISCP)](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/iscp) | [http://localhost:8013/api/docs](http://localhost:8013/api/docs) | Used by the [ISE](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/ise) to extend Isaac Sim capabilities. |
 | [Kinematics Service](#kinematics-service) | [http://localhost:8014/api/docs](http://localhost:8014/api/docs) | Robot kinematics without a scene: upload a robot's URDF and XRDF, then compute FK, IK, Jacobians, sampled moves, and self-collision. Started with the extension; the port is set by `kinematics_service_port` in the [configuration](050-Configure.md). |
 | [Segment API](../Asset Development/050-Segments-and-Control-APIs.md#segment-api) | e.g. [http://localhost:8020/api/docs](http://localhost:8020/api/docs) | Started by a testbed for one or more [automation components](../Asset Development/040-Automation-Components.md), on the port the testbed chooses. |
 
 
-## Isaac Sim Extension (ISE) API
+## Management API
 
-The `AMT DTP Isaac Sim Extension (ISE)` provides an API for various remote interaction tasks.
+The `AMT DTP Isaac Sim Extension (ISE)` serves the Management API on port 8012: everything an external system
+needs to set up and drive one Isaac Sim instance (open or upload an environment, spawn assets and workpieces, play
+and pause the timeline, read versions and the configuration). It never drives machines: that is what the
+[control APIs](../Asset Development/050-Segments-and-Control-APIs.md) are for.
 
 ## Isaac Sim Co-Processor (ISCP) API
 
@@ -94,15 +97,15 @@ The `AMT DTP Isaac Sim Python Library (ISPL)` provides multiple clients to make 
 ```python
 #! pip install amt-dtp-iss
 from requests.exceptions import HTTPError
-from amt.dtp.iss.clients.service import ApiClient
+from amt.dtp.iss.client.management import ManagementClient
 
-client = ApiClient("http://127.0.0.1:8012/")
+client = ManagementClient("http://127.0.0.1:8012/")
 try:
     client.extension_ping()
     if client.version != client.extension_version():
         raise Exception("client and ISE version to not match.")
 except HTTPError as e:
-    print(f"Error occured communicating with the ISE API: {e}")
+    print(f"Error occured communicating with the Management API: {e}")
     raise e
 except Exception as e:
     print(f"Error occurred: {e}")
@@ -112,7 +115,7 @@ except Exception as e:
 ```python
 #! pip install amt-dtp-iss
 import requests
-from amt.dtp.iss.clients.coprocessor import CoProcessorClient
+from amt.dtp.iss.client.coprocessor import CoProcessorClient
 
 client = CoProcessorClient("http://127.0.0.1:8013/")
 try:

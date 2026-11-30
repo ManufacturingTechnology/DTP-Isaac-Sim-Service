@@ -7,13 +7,13 @@ title: 'Configure'
 The configuration schema is defined in the `amt-dtp-iss` python library:
 
 ```python title="amt.dtp.iss.models"
---8<-- "iss/src/amt/dtp/iss/models/__init__.py:ApplicationConfiguration"
+--8<-- "iss/src/amt/dtp/iss/models/configuration.py:ApplicationConfiguration"
 ```
 
 ??? "Default Configuration"
 
     ```python title="amt.dtp.iss.models"
-    --8<-- "iss/src/amt/dtp/iss/models/__init__.py:ApplicationConfigurationDefault"
+    --8<-- "iss/src/amt/dtp/iss/models/configuration.py:ApplicationConfigurationDefault"
     ```
 
 An example configuration adjusting the particle diameter and maximum element length of deformable workpieces:

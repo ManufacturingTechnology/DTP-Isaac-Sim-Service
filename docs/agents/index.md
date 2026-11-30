@@ -26,8 +26,9 @@ research that agents (and people) accumulate while working here. `AGENTS.md` at 
 
 !!! info "What does NOT go here"
 
-    - **Project management:** no backlog, ledger, priorities, owners, or sprints. Task tracking will
-      live in GitHub Projects and issues.
+    - **Project management:** no backlog, ledger, priorities, owners, or sprints. Work and bugs are tracked
+      as GitHub issues (a bug: the observable symptom plus reproduction steps; the workflow is still being
+      defined, ADR-0052).
     - **Personal reminders:** they apply to one person, so they live in that person's own Claude
       memory, not in the repo.
     - **An agent's own working plans** (step lists, session plans) stay local, in `~/.claude/plans/`
@@ -93,6 +94,12 @@ Cross-cutting, single-authority files:
 - **Living documentation.** After any non-trivial code change, update the matching `Reference/` page
   (and `decisions.md` if a decision changed) **in the same turn**, so the knowledge survives the
   session.
+- **Instructions, not transcripts** (`AGENTS.md` Rules, ADR-0052). Every page records what to do and why, in the
+  writer's own words, never the conversation that produced it. Worked example: feedback complains that the agent
+  keeps reversing itself. The agent asks what is happening (settled decisions reversed? two implementations
+  alternating? fixes that break other features?), and the answer is the third. The recorded instruction: *"After
+  each fix, run the suite and the checks for neighboring features before reporting the work done; when a fix
+  touches shared code, list the other features it affects."* The complaint itself is recorded nowhere.
 - **Decisions.** If a change conflicts with an entry in `decisions.md`, surface the conflict and the
   entry's "Revisit if" condition rather than silently overriding or complying.
 - **Diátaxis applies to the user docs, not this tree.** This tree is organized by its relationship to

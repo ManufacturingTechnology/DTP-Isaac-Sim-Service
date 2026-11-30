@@ -17,11 +17,22 @@ PASS, FAIL or SKIP with a note), then asks Kit to quit:
                     record carries no per-platform tested status, ADR-0047: say in the PR or the release notes
                     which platforms this run covered)
     api-isaac       Isaac Sim's own API answers on port 8011 (`GET /docs`)
-    api-ise         the ISE API answers on port 8012 and `GET /api/extension/version` equals the extension's version
+    api-management         the Management API answers on port 8012 and `GET /api/extension/version` equals the extension's version
     api-coprocessor the coprocessor answers `GET /api/application/version` on port 8013 with the extension's version
-                    (the time budget is judged by `isaac-test.py` from Kit's log, which says which launch path was
-                    taken; this file only polls, up to its deadline, and logs a marker when it gets the answer)
+                    (SKIP when it answers `0.0.0`: an editable install without the build's VERSION file, which is
+                    the development venv; `isaac-test.py` turns that into a FAIL for any other launch path, and
+                    judges the time budget from Kit's log, which says which path was taken; this file only polls,
+                    up to its deadline, and logs a marker when it gets the answer)
     api-kinematics  the kinematics service answers on port 8014 (`GET /api/docs`)
+    coprocessor-launch   the coprocessor's FIRST start (the extension starts it in the background, ADR-0053): its
+                    state becomes `ready`, within the budget of its launch path, measured by the launcher itself
+                    from the launch of the process to its first answer: 30 s from a platform's bundle (a freshly
+                    unpacked bundle pays once for its first read and its bytecode: about 12 s measured on Windows),
+                    180 s from the development venv, 900 s for the first-start install of the unbundled zip (its
+                    own timeout)
+    coprocessor-restart  a SECOND start in the same session (stopped and started again through the extension's
+                    service): `ready` within 10 s from a bundle, 30 s otherwise
+    api-coprocessor-state  the Management API reports that state (`GET /api/extension/coprocessor` = `ready`)
 
 Threading (AGENTS.md, `Reference/threading-model.md`): everything that touches Kit runs on Kit's loop, in short
 steps of one coroutine; the HTTP polling runs on worker threads and the coroutine only sleeps while it waits. Only
@@ -222,7 +233,7 @@ def _check_record() -> None:
 async def _check_apis(ext_version: str | None) -> None:
     probes = {
         "api-isaac": ("http://127.0.0.1:8011/docs", API_DEADLINE_S, {}),
-        "api-ise": ("http://127.0.0.1:8012/api/extension/version", API_DEADLINE_S, {}),
+        "api-management": ("http://127.0.0.1:8012/api/extension/version", API_DEADLINE_S, {}),
         "api-coprocessor": ("http://127.0.0.1:8013/api/application/version", COPROCESSOR_DEADLINE_S, {}),
         "api-kinematics": ("http://127.0.0.1:8014/api/docs", API_DEADLINE_S, {}),
     }
@@ -248,10 +259,17 @@ async def _check_apis(ext_version: str | None) -> None:
             continue
         body = _unquote(result["body"])
         answered_app_s = app0 + (result["answered_at"] - mono0)
-        if name in ("api-ise", "api-coprocessor"):
+        if name in ("api-management", "api-coprocessor"):
             if same_version is not None and ext_version and same_version(body, ext_version):
                 note = f"{url} = {body} (equals the extension's version)"
                 status = "PASS"
+            elif name == "api-coprocessor" and body.strip('"').startswith("0.0.0"):
+                # An editable install made without the build's VERSION file (the development venv, ADR-0035) has no
+                # version to compare, like the lib's development link above; isaac-test.py fails this SKIP when
+                # the launch path was not the development venv
+                note = (f"{url} = {body}: an install without the build's VERSION file (the development venv), so its"
+                        f" version is not compared with the extension's {ext_version}; a built zip is what proves it")
+                status = "SKIP"
             else:
                 note = f"{url} = {body}, but the extension's version is {ext_version}"
                 status = "FAIL"
@@ -259,11 +277,83 @@ async def _check_apis(ext_version: str | None) -> None:
             note = f"{url} answered ({len(result['body'])} bytes)"
             status = "PASS"
         note += f" at {answered_app_s:.1f} s after app start, after {result['elapsed_s']:.1f} s of polling"
-        if name == "api-coprocessor" and status == "PASS":
+        if name == "api-coprocessor" and status in ("PASS", "SKIP"):
             # The marker isaac-test.py reads from Kit's log, with the extension's own "Starting the coprocessor"
             # line, to judge the time budget per launch path (spec §14 check 6: 10 s from a bundle)
             carb.log_warn(f"{MARKER} coprocessor answered {url} = {body} at {answered_app_s:.3f} s after app start")
         _record(name, status, note)
+
+
+def _budget(source: str | None, first_start: bool) -> float:
+    """The coprocessor's start budget in seconds, by launch path (the launcher's `source` label)."""
+    if source and source.startswith("bundle"):
+        return 30.0 if first_start else 10.0
+    if source and source.startswith("first-start install"):
+        return 900.0 if first_start else 30.0
+    return 180.0 if first_start else 30.0
+
+
+async def _settled(application, deadline_s: float) -> dict:
+    """The launcher's status once it is neither installing nor starting, or after ``deadline_s``."""
+    started = time.monotonic()
+    while application.state in ("installing", "starting") and time.monotonic() - started < deadline_s:
+        await asyncio.sleep(0.1)
+    return application.status()
+
+
+def _judge_start(name: str, status: dict, first_start: bool) -> None:
+    source = status["source"]
+    budget = _budget(source, first_start)
+    which = "first start" if first_start else "second start"
+    if status["state"] != "ready":
+        _fail(name, f"{which} from the {source}: state '{status['state']}'"
+                    + (f", {status['error']}" if status["error"] else "") + f" (budget {budget:.0f} s)")
+        return
+    after = status["ready_after_s"]
+    note = (f"{which} from the {source}: ready {after:.1f} s after its launch (budget {budget:.0f} s),"
+            f" version {status['version']}")
+    (_ok if after is not None and after <= budget else _fail)(name, note)
+
+
+async def _check_coprocessor_first_start():
+    """Returns the extension's coprocessor service, or None when it does not start the coprocessor."""
+    try:
+        from amt.dtp.ise.service.coprocessor import CoProcessorService  # noqa: PLC0415
+    except Exception as ex:  # noqa: BLE001
+        _fail("coprocessor-launch", f"the extension's coprocessor service is not importable: {type(ex).__name__}: {ex}")
+        return None
+    service = CoProcessorService()
+    application = service.application
+    if application is None:
+        _skip("coprocessor-launch", "the extension does not start the coprocessor (autostart_coprocessor is off)")
+        return None
+    _judge_start("coprocessor-launch", await _settled(application, COPROCESSOR_DEADLINE_S), first_start=True)
+    return service
+
+
+async def _check_coprocessor_restart(service) -> None:
+    application = service.application
+    if application is None or application.state != "ready":
+        _skip("coprocessor-restart", "the first start did not become ready, so a second start is not measured")
+        return
+    service.restart()
+    _judge_start("coprocessor-restart", await _settled(application, 60.0), first_start=False)
+    # The Management API reports the same state (its own thread; asked from a worker thread, as the other probes)
+    result: dict = {}
+    thread = threading.Thread(target=_poll, args=("http://127.0.0.1:8012/api/extension/coprocessor", 10.0, result),
+                              daemon=True, name="isaac-test coprocessor state")
+    thread.start()
+    while thread.is_alive():
+        await asyncio.sleep(0.1)
+    if "body" not in result:
+        _fail("api-coprocessor-state", f"GET /api/extension/coprocessor did not answer: {result.get('error')}")
+        return
+    try:
+        state = json.loads(result["body"]).get("state")
+    except ValueError:
+        state = None
+    (_ok if state == "ready" else _fail)("api-coprocessor-state",
+                                         f"GET /api/extension/coprocessor reports state '{state}'")
 
 
 async def main() -> None:
@@ -276,7 +366,10 @@ async def main() -> None:
         if ext_id is not None:
             _check_lib(ext_path, ext_version)
             _check_record()
+            service = await _check_coprocessor_first_start()
             await _check_apis(ext_version)
+            if service is not None:
+                await _check_coprocessor_restart(service)
         failed = sorted(name for name, r in _results.items() if r["status"] == "FAIL")
         code = 1 if failed else 0
         carb.log_warn(f"{MARKER} done: {sum(r['status'] == 'PASS' for r in _results.values())} passed,"

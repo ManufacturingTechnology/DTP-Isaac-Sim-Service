@@ -44,10 +44,11 @@ An error message names **where execution stopped**, not **why**.
 ## Reporting contract
 
 Report what was tried and what each attempt revealed, the root cause or the specific blocking unknown,
-two or more options with tradeoffs, and a recommendation. Never just "I couldn't."
+two or more options with tradeoffs, and a recommendation.
 
 ## Guardrails
 
 - Finding an option isn't permission to take it: `AGENTS.md`'s ask-first list decides.
-- Don't suppress an error or widen a config to make a symptom disappear without naming the root cause.
+- Name the root cause before handling an error or widening a config; report a change that only hides the
+  symptom as a workaround.
 - When a probe contradicts the docs, correct the docs.

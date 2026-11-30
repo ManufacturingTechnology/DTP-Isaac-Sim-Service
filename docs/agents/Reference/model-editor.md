@@ -48,7 +48,7 @@ audience: agent
 - `min_length` / `max_length` disable Add / Copy / X at the limits.
 - Colors (the user's choice): **+ Add item** and **X** are the default gray with only a slight green /
   red tint (`_LIST_ADD_STYLE`, `_LIST_DELETE_STYLE`), so they don't distract.
-- Pure helpers (no omni imports, unit-tested): `iss/src/amt/dtp/iss/models/editing.py`
+- Pure helpers (no omni imports, unit-tested): `iss/src/amt/dtp/iss/models/_editing.py`
   (`iss/tests/test_model_editing.py`): list annotations and limits, default values for new items
   (`model_defaults`: required `Optional` fields become None; required primitives are left out so validation
   flags them), `to_plain`, `item_title`, `move`, `drop_target`.

@@ -8,16 +8,24 @@ package, and client programs install it on their own. `amt` and `amt.dtp` are na
 
 Its modules, by domain:
 
-- **`models`**: the shared pydantic models (assets, environments, workpieces, the service configuration) and
-  `models.editing`, helpers for editing models in a UI.
+- **`models`**: the shared pydantic models: the service configuration (`configuration`), workpieces and their
+  materials (`workpiece`), the geometry workpieces are spawned from (`geometry`); all re-exported by the package.
 - **`control`**: the control APIs: the server base every API is built on (`host`), automation components, the core
   and segment APIs with their clients, frame merging, the robot API with pose models and trajectory compiling, the
-  kinematics service, transducer models, and the generator that emits typed Python clients from an API's schema
-  (`codegen`).
-- **`clients`**: the clients for the service's web APIs (`clients.service`) and for the co-processor
-  (`clients.coprocessor`, with its request and response models).
-- **`packaging`**: environment and asset packages (`environment`, `asset`), validation (`validation`) and cleanup
-  (`cleanup`).
+  kinematics service, transducer models, the generator that emits typed Python clients from an API's schema
+  (`codegen`), and the segment servers that serve a segment over MQTT, Kafka (the `kafka` extra) and Modbus (the
+  `modbus` extra) in place of the HTTP Segment API (`segment.servers`, `segment.mqtt`, `segment.kafka`, `segment.modbus`).
+- **`client`**: the Management API's client (`client.management`, `ManagementClient`) and for the co-processor
+  (`client.coprocessor`, with its request and response models).
+- **`packaging`**: environment and asset packages (`environment`, `asset`), validation (`validation`), cleanup
+  (`cleanup`), and the behavior script model (`scripts`).
+- **`iiot`**: the adapters behavior scripts use to connect a simulated cell to the plant's data: MQTT (`mqtt`, on
+  `paho-mqtt`) and MTConnect (`mtconnect`).
+- **`coprocessor`**: the launcher that starts and supervises the co-processor process (`_launcher`); the host
+  application supplies the folder, the platform and its interpreter.
+
+A module with a leading underscore (`models._editing`, `packaging._loader`, `coprocessor._launcher`) is **private**:
+code only the extension uses, kept here so that plain Python tests it; not part of the lib's interface.
 - **`geometry`**, **`devices`** (the SpaceMouse HID reader) and **`logging`**.
 
 Online documentation: [https://iss.amt.onl/](https://iss.amt.onl/).

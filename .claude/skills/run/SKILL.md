@@ -25,7 +25,14 @@ One command runs Isaac Sim headless, checks it and exits with a status (ADR-0042
 
 **Before launching, every time:** no Isaac Sim or Kit is running (`tasklist | grep -i "kit.exe\|isaac-sim"` on
 Windows, `pgrep -f kit` on Linux) and ports 8011-8014 are free (`netstat -ano | grep -E ':801[1-4]\s'`); the script
-refuses when a port is taken, but a running Isaac Sim with the extension disabled would not be caught. Run it
+refuses when a port is taken, but a running Isaac Sim with the extension disabled would not be caught. When testing
+the **checkout**, confirm the lib in the extension is the development link, not a wheel copy left by a build:
+`pip_prebundle/amt/dtp/iss` must be a junction or symlink (Windows: `dir /AL ise\exts\amt.dtp.ise\pip_prebundle\amt\dtp`
+lists it; Linux: `ls -l`), and it must show the lib's current modules (`ls ise/exts/amt.dtp.ise/pip_prebundle/amt/dtp/iss`).
+A build (`make`, `build.bat`) replaces the link with the wheel it installs, so a run after a build loads a stale lib
+and the extension fails to start with `No module named 'amt.dtp.iss.<a module added since>'`; re-run `ise\dev.bat`
+(`make -C ise dev`) first. The script also refuses to start when `ise/build/isaac-test/` is left from a previous run
+(`FileExistsError`): remove that folder (build output, gitignored) and launch again. Run it
 **once**, with a hard timeout (the script's own default is 900 s and it kills the process tree), and never two at a
 time.
 

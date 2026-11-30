@@ -164,22 +164,42 @@ starts.
 
 1. Enable the `AMT DTP Isaac Sim Service (ISS)` (`amt.dtp.ise`) extension.
 
-    From a platform zip, the ISE starts its co-processor within a few seconds, on Isaac Sim's own Python, from the
-    packages in the zip (`coprocessor/site-<os>-<arch>/`): no setup, no download. The Isaac Sim log (`Window >
-    Console`, or the log file) says where it started from: "Starting the coprocessor from the bundle ...".
+    The ISE starts its co-processor in the background, so Isaac Sim stays usable while it comes up. A notification
+    in the corner of the viewport says so when the start takes more than a moment and goes away when the
+    co-processor is ready; if the start fails, a window shows the co-processor's own error. A feature that needs
+    the co-processor (creating a workpiece, converting geometry, a process simulation) waits for it, for up to a
+    minute, when it is used before the co-processor is ready.
 
-    From the unbundled zip, the first time the ISE extension is loaded, it performs setup tasks which can take ~2 minutes to complete:
-    it installs its co-processor and the Python packages it needs into a `venv-windows/` or `venv-linux/` folder inside the
-    extension, using the Python installed above. This needs an internet connection, and Isaac Sim doesn't respond until
-    it finishes. Later starts reuse that folder.
+    From a platform zip, the co-processor runs on Isaac Sim's own Python, from the packages in the zip
+    (`coprocessor/site-<os>-<arch>/`): no setup, no download. The **first** start after unzipping takes longer,
+    about 12 seconds on Windows, because the files are read and compiled for the first time; later starts take
+    a second or two. The Isaac Sim log (`Window > Console`, or the log file) says where it started from
+    ("Starting the coprocessor from the bundle ...") and when it was ready ("Coprocessor ready ... s after its
+    launch").
+
+    From the unbundled zip, the first time the ISE extension is loaded it installs its co-processor and the Python
+    packages it needs into a `venv-windows/` or `venv-linux/` folder inside the extension, using the Python
+    installed above. This needs an internet connection and takes several minutes, depending on the connection;
+    the notification stays until it is done, and the install is given up after 15 minutes (start Isaac Sim again
+    to resume it). Later starts reuse that folder.
+
+    If **Autostart CoProcessor** is off in the ISE configuration, the ISE does not start the co-processor at all:
+    it says so in a warning notification for a few seconds after Isaac Sim has loaded, and in the log, and the
+    features that need the co-processor fail until the setting is turned on again or a co-processor is started
+    separately on port 8013.
+
+    Without the UI (headless, a container), the same states are in the log and on the Management API:
+    `GET http://localhost:8012/api/extension/coprocessor` answers `installing`, `starting`, `ready`, `failed`
+    (with the error) or `disabled`.
 
     ??? note "Troubleshooting"
 
         Warnings that mention `SpaceMouse` can appear when starting the ISE, for example on Linux before the udev rule
             is added (see [SpaceMouse](#spacemouse-optional)). They can be ignored during this step.
 
-        If the co-processor of a platform zip doesn't start (the Isaac Sim log shows "Process exited unexpectedly" after
-            "Starting the coprocessor from the bundle"), the log lines before it are the co-processor's own error. As a
+        If the co-processor of a platform zip doesn't start (a window says so, and the Isaac Sim log shows "The
+            coprocessor failed to start" after "Starting the coprocessor from the bundle"), the message is the
+            co-processor's own error. As a
             workaround, delete the `coprocessor/site-<os>-<arch>/` folder inside the extension: the ISE then behaves like the
             unbundled zip (the steps below), and please report the error.
 

@@ -28,6 +28,7 @@ from pydantic import BaseModel
 from ...logging import _logger
 from ..component import (
     GENERATED_MODULE_RESERVED_NAMES,
+    ActuatorOwnedError,
     AutomationComponentBase,
     ComponentDefinitionError,
     ComponentWriteError,
@@ -222,6 +223,9 @@ class SegmentEngine:
         self._halt: Optional[HaltInfo] = None
         self._paused = False
         self._monitors: List[Monitor] = []
+        self._servers: List[Any] = []  # the segment servers serving this segment (control.segment.servers)
+        self._command_sources: List[Callable[[], Optional[Any]]] = []  # pulled at the start of every step
+        self._extras: Dict[str, Any] = {}  # what else serves this segment (e.g. "ros2": the bridge's document)
         self._config_revision = 0
         self._failing_reads: Set[str] = set()  # components whose reads are failing (logged once)
         self._config: Dict[str, Optional[BaseModel]] = {
@@ -438,6 +442,51 @@ class SegmentEngine:
             if monitor in self._monitors:
                 self._monitors.remove(monitor)
 
+    def attach_server(self, server: Any) -> None:
+        """Record a segment server serving this segment (`control.segment.servers`), so that the HTTP server can list
+        every server with its addresses (``GET /api/segment/servers``)."""
+        with self._lock:
+            if server not in self._servers:
+                self._servers.append(server)
+
+    def detach_server(self, server: Any) -> None:
+        with self._lock:
+            if server in self._servers:
+                self._servers.remove(server)
+
+    @property
+    def servers(self) -> List[Any]:
+        """The attached servers, in attachment order."""
+        with self._lock:
+            return list(self._servers)
+
+    def add_command_source(self, source: Callable[[], Optional[Any]]) -> None:
+        """Register a callable the engine polls at the start of every step (with its lock held, so it must be quick):
+        a command frame (a model or a dict) to append to the queue for this step, or None. The latest-value mode of
+        the messaging servers: whatever arrived since the last step is applied on this one."""
+        with self._lock:
+            self._command_sources.append(source)
+
+    def remove_command_source(self, source: Callable[[], Optional[Any]]) -> None:
+        with self._lock:
+            if source in self._command_sources:
+                self._command_sources.remove(source)
+
+    def _pull_command_sources(self) -> None:
+        # Called with self._lock held, at the start of step().
+        for source in list(self._command_sources):
+            try:
+                frame = source()
+                if frame is None:
+                    continue
+                frame = self.coerce_frame(frame)
+                self._check_capacity(1)
+            except Exception as ex:
+                _logger.error(f"Segment '{self._name}': a command source failed; its commands are dropped", exception=ex)
+                continue
+            self._queue.append(_QueueEntry(frame))
+            self._queue_revision += 1
+
     def _emit(self, event: str, model: BaseModel, sequence: int, executed: bool = False) -> SegmentEvent:
         # Called with self._lock held, with a sequence from _take_sequence.
         item = SegmentEvent(event, sequence, model, executed)
@@ -468,6 +517,35 @@ class SegmentEngine:
 
     # ---- queue (thread-safe) ------------------------------------------------------------------------
 
+    @property
+    def extras(self) -> Dict[str, Any]:
+        """What else serves this segment, by name, shown in every server's info document (the ROS 2 bridge puts its
+        topics, controller managers and joint names under ``"ros2"``). A plain dict: set, update or delete keys."""
+        return self._extras
+
+    def owned_actuators(self, frame: BaseModel) -> List[Tuple[str, str, str]]:
+        """The (component, transducer, owner) triples a command frame writes that another system owns."""
+        owned: List[Tuple[str, str, str]] = []
+        row = frame.components
+        for id in (row.model_fields_set if row is not None else ()):
+            commands = getattr(row, id)
+            if commands is None:
+                continue
+            owners = self._components[id].actuator_owners
+            if not owners:
+                continue
+            for transducer in commands.model_fields_set:
+                if getattr(commands, transducer) is not None and transducer in owners:
+                    owned.append((id, transducer, owners[transducer]))
+        return owned
+
+    def check_owners(self, frame: BaseModel) -> None:
+        """Raise `ActuatorOwnedError` if the frame commands an actuator another system owns (the early check, at
+        intake; the step checks again for frames queued before the ownership changed)."""
+        owned = self.owned_actuators(frame)
+        if owned:
+            raise ActuatorOwnedError(owned)
+
     def coerce_frame(self, frame: Any) -> BaseModel:
         """A command frame (an instance of the API's command frame model) from a model or a dict."""
         if isinstance(frame, self._models.command_frame):
@@ -487,6 +565,8 @@ class SegmentEngine:
         accepted while halted too (they run after a resume). With ``expected_revision``, raises
         :class:`QueueChangedError` unless :attr:`queue_revision` still has that value."""
         frames = [self.coerce_frame(f) for f in frames]
+        for f in frames:
+            self.check_owners(f)
         with self._lock:
             self._check_revision(expected_revision)
             self._check_capacity(len(frames))
@@ -506,6 +586,7 @@ class SegmentEngine:
         """Append one frame and return a future resolved with the response frame of the step that applies
         it (or failed with :class:`QueueClearedError`). Raises :class:`SegmentHaltedError` while halted."""
         frame = self.coerce_frame(frame)
+        self.check_owners(frame)
         future: concurrent.futures.Future = concurrent.futures.Future()
         with self._lock:
             self._check_not_halted()
@@ -783,6 +864,7 @@ class SegmentEngine:
         with self._lock:
             requests = list(self._config_requests)
             self._config_requests.clear()
+            self._pull_command_sources()
             entry = self._queue.popleft() if (self._queue and self._halt is None and not self._paused) else None
             self._applying = entry
             monitors = list(self._monitors)
@@ -799,6 +881,9 @@ class SegmentEngine:
                 if commands is None:
                     continue
                 try:
+                    owned = [(t, owner) for c, t, owner in self.owned_actuators(entry.frame) if c == id]
+                    if owned:
+                        raise ComponentWriteError({t: ActuatorOwnedError([(id, t, owner)]) for t, owner in owned})
                     self._components[id].actuator_write(commands)
                     statuses[id] = "applied"
                 except Exception as ex:

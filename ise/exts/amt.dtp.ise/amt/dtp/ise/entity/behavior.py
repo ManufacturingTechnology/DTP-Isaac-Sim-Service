@@ -1,13 +1,14 @@
+"""Behaviors: prims that name a behavior script (`BehaviorModel`, stored in the prim's custom data), the scripts'
+runners, and the cache of every behavior on the stage. The script model and the module loader are the lib's
+(`amt.dtp.iss.packaging.scripts`, since 2026-11-10); this module finds a prim's script file and the `BehaviorScript`
+classes in the loaded module."""
 import importlib.util
 import inspect
-import numpy as np
 import os
 import sys
-import types
-from typing import Dict, Tuple, List, Union, Type, Optional, Callable
+from typing import Dict, List, Type, Optional
 from pathlib import Path
-from pydantic import BaseModel, ConfigDict, Field
-from typing import List, ClassVar
+from pydantic import Field
 from dataclasses import dataclass
 
 import omni
@@ -19,9 +20,12 @@ import pxr.UsdGeom
 import pxr.UsdPhysics
 import pxr.Sdf
 
-from ..service.subscription import SubscriptionService, SubscriptionSet, PerformanceMonitor
 from amt.dtp.iss.logging import _logger
-from ..scripting import BehaviorScript, CONFIG_CUSTOM_DATA_KEY
+from amt.dtp.iss.packaging._loader import ModuleLoader
+from amt.dtp.iss.packaging.scripts import BehaviorModel  # noqa: F401 (BehaviorModel: the UI imports it from here)
+
+from ..service.subscription import PerformanceMonitor
+from ..scripting import BehaviorScript
 
 
 def _is_abstract_class(cls: type) -> bool:
@@ -41,22 +45,6 @@ def _is_abstract_class(cls: type) -> bool:
         if getattr(value, "__isabstractmethod__", False):
             return True
     return False
-
-
-class BehaviorModel(BaseModel):
-    model_config = ConfigDict(validate_assignment=True)
-    model_name: ClassVar[str] = "Behavior"
-    custom_data_key: ClassVar[str] = "amt:dtp:behavior:data"
-    config_custom_data_key: ClassVar[str] = CONFIG_CUSTOM_DATA_KEY
-
-    script_path: Path = Field(
-        title="Script Path",
-        description="The path to the script file.",
-        json_schema_extra={
-            #"must_exist": True, 
-            "extensions": [".py"],
-        },
-    )
 
 
 class BehaviorScriptRunner:
@@ -296,211 +284,6 @@ class Behavior:
         return self.prim.__eq__(other.prim)
 
 
-class ModuleLoader:
-    _package_prefix = "amt_dtp_"
-
-    @staticmethod
-    def get_loaded() -> Dict[str, types.ModuleType]:
-        loaded_modules = {}
-        for name in list(sys.modules.keys()):
-            if ModuleLoader._package_prefix in name:
-                loaded_modules[name] = sys.modules[name]
-        return loaded_modules
-    
-    @staticmethod
-    def unload(module_name: str) -> bool:
-        if not isinstance(module_name, str):
-            raise TypeError("module_name must be a str")
-
-        if not module_name.startswith(ModuleLoader._package_prefix):
-            return False
-        if module_name in sys.modules:
-            del sys.modules[module_name]
-            return True
-        return False
-    
-    @staticmethod
-    def unload_all():
-        for module_name in ModuleLoader.get_loaded():
-            ModuleLoader.unload(module_name)
-
-    @staticmethod
-    def _flatten_path(path: str) -> str:
-        # Collapse a filesystem path into a single, valid package-name segment.
-        #   Dots must be replaced too, otherwise they read as package separators
-        #   and break relative-import resolution.
-        return (path.replace("/", "_").replace("-", "_").replace("\\", "_")
-                    .replace(":", "_").replace(".", "_"))
-
-    @staticmethod
-    def _make_namespace_package(name: str, dir_path: str) -> types.ModuleType:
-        # Create a namespace package whose submodules are searched for in dir_path,
-        #   so that imports of its children (relative or absolute) resolve.
-        pkg = types.ModuleType(name)
-        pkg.__path__ = [dir_path]
-        pkg.__package__ = name
-        spec = importlib.machinery.ModuleSpec(name, loader=None, is_package=True)
-        spec.submodule_search_locations = [dir_path]
-        pkg.__spec__ = spec
-        sys.modules[name] = pkg
-        return pkg
-
-    @staticmethod
-    def load(module_path: str, module_package: str, module_name: str) -> Type[types.ModuleType]:
-        if not isinstance(module_path, str):
-            raise TypeError("absolute_script_path must be a str")
-        if not os.path.exists(module_path):
-            raise FileExistsError("file does not exist at absolute_script_path")
-        if not os.path.isfile(module_path):
-            raise FileNotFoundError("absolute_script_path is not a file")
-        if not isinstance(module_package, str):
-            raise TypeError("module_package must be a str")
-        if not isinstance(module_name, str):
-            raise TypeError("module_name must be a str")
-        
-        # The directory where the module is located
-        module_dir = os.path.dirname(module_path)
-        module_name = BehaviorScriptLoader.get_module_name(module_path)
-
-        # Discover the package hierarchy the script lives in by walking up the
-        #   directory tree for as long as each directory is a package (contains
-        #   an __init__.py). This is what lets relative imports that traverse
-        #   PARENT packages resolve (e.g. `from .._global.parts import x` in
-        #   assets/mill/mill.py reaching its sibling assets/_global/), not just
-        #   single-level relative imports.
-        package_dirs: List[str] = []
-        search_dir = module_dir
-        while os.path.isfile(os.path.join(search_dir, "__init__.py")):
-            package_dirs.insert(0, search_dir)
-            parent = os.path.dirname(search_dir)
-            if parent == search_dir:
-                break
-            search_dir = parent
-
-        if package_dirs:
-            # `source_root` is the directory just above the top-most package; it
-            #   is where the on-disk package hierarchy is rooted.
-            source_root = os.path.dirname(package_dirs[0])
-            # A synthetic, collision-free namespace package anchored at the
-            #   source root (two different testbeds may both contain an `assets`
-            #   package, so the real names cannot live at the top of sys.modules).
-            #   The real directory names hang beneath it, so the dotted module
-            #   path mirrors the on-disk layout and relative imports resolve.
-            root_ns = ModuleLoader._package_prefix + ModuleLoader._flatten_path(source_root)
-            if root_ns not in sys.modules:
-                ModuleLoader._make_namespace_package(root_ns, source_root)
-            # Import each real package in the chain so their __init__.py modules
-            #   execute and they register under their true dotted names.
-            package_name = root_ns
-            for package_dir in package_dirs:
-                package_name = f"{package_name}.{os.path.basename(package_dir)}"
-                if package_name not in sys.modules:
-                    importlib.import_module(package_name)
-        else:
-            # Script is not part of a package: expose its own directory as a flat
-            #   namespace package so single-level relative imports still work.
-            package_name = ModuleLoader._package_prefix + BehaviorScriptLoader.get_package_name(module_path)
-            if package_name not in sys.modules:
-                ModuleLoader._make_namespace_package(package_name, module_dir)
-
-        full_module_name = f"{package_name}.{module_name}"
-
-        # Load the module from the path
-        spec = importlib.util.spec_from_file_location(full_module_name, module_path)
-        if spec is None or spec.loader is None:
-            raise ImportError(f"Could not load module from {module_path}")
-        module = importlib.util.module_from_spec(spec)
-        module.__package__ = package_name
-        module.__file__ = module_path
-        module.__last_modified_time__ = os.path.getmtime(module_path)
-
-        # Remove __pycache__ .pyc files for default + optimization levels
-        for opt in (None, "1", "2"):
-            try:
-                pyc = importlib.util.cache_from_source(module_path, optimization=opt)
-                if pyc:
-                    if os.path.exists(pyc):
-                        os.remove(pyc)
-            except Exception:
-                pass  # best-effort
-
-        # TODO: __pycache__ files do cause an issue hot reloading, where it will use the
-        #   .pyc files repeatedly rather than load the newest .py version
-
-        # Cache the module
-        sys.modules[full_module_name] = module # TODO: is this needed?
-
-        #importlib.invalidate_caches() # TODO: is this needed?
-
-        # Temporarily add directory to the system path so that
-        #   submodules from relative imports can be identified
-        #original_path = sys.path.copy() # TODO: is this needed?
-        #sys.path.insert(0, module_dir) # TODO: is this needed?
-        #sys.path.insert(0, package_dir) # TODO: is this needed?
-        #try:
-        spec.loader.exec_module(module)
-        #    sys.path = original_path # TODO: is this needed? # Set system path back to original
-        #except Exception as ex:
-        #    sys.path = original_path # TODO: is this needed? # Set system path back to original
-        #    raise ex
-
-        # Make sure each module has a last loaded time assigned
-        for loaded_module in ModuleLoader.get_loaded().values():
-            if hasattr(loaded_module, "__last_modified_time__"):
-                continue
-            if not hasattr(loaded_module, "__file__"):
-                continue
-            if loaded_module.__file__ is None:
-                continue
-            if not os.path.isfile(loaded_module.__file__):
-                continue
-            loaded_module.__last_modified_time__ = os.path.getmtime(loaded_module.__file__)
-
-        #loaded3 = _ModuleLoader.get_loaded() # TODO: remove
-        return module
-    
-    
-    @staticmethod
-    def get_modified_modules() -> Optional[Tuple[str, str, str]]:
-        modified_modules: List[Tuple[str, str, str]] = []
-        for module in ModuleLoader.get_loaded().values():
-            if not hasattr(module, "__last_modified_time__"):
-                continue
-            if not hasattr(module, "__file__"):
-                continue
-            module_path = module.__file__
-            if not os.path.isfile(module.__file__):
-                continue
-            mod_time = os.path.getmtime(module.__file__)
-            if mod_time <= module.__last_modified_time__:
-                continue
-            module_package = module.__package__
-            module_name = str(module.__name__)[len(module_package) + 1:]
-            modified_modules.append((module_path, module_package, module_name))
-
-        if len(modified_modules) == 0:
-            return None
-        
-        return modified_modules
-        
-    @staticmethod
-    def reload_modified_modules() -> None: # TODO: remove
-        for module in ModuleLoader.get_loaded().values():
-            if not hasattr(module, "__last_modified_time__"):
-                continue
-            if not hasattr(module, "__file__"):
-                continue
-            module_path = module.__file__
-            if not os.path.isfile(module.__file__):
-                continue
-            if os.path.getmtime(module.__file__) <= module.__last_modified_time__:
-                continue
-            module_package = module.__package__
-            module_name = str(module.__name__)[len(module_package) + 1:]
-            ModuleLoader.load(module_path, module_package, module_name)
-            _logger.trace(f"Hot Reloaded {module_path}")
-
-
 class BehaviorScriptLoader:
 
     @staticmethod
@@ -594,20 +377,6 @@ class BehaviorScriptLoader:
         return absolute_script_path
     
     @staticmethod
-    def get_package_name(absolute_script_path: str) -> str:
-        if not isinstance(absolute_script_path, str):
-            raise TypeError("absolute_script_path must be a str")
-        # parent directory
-        return str(Path(absolute_script_path).parent).replace("/","_").replace("-","_").replace("\\","_").replace(":","_")
-    
-    @staticmethod
-    def get_module_name(absolute_script_path: str) -> str:
-        if not isinstance(absolute_script_path, str):
-            raise TypeError("absolute_script_path must be a str")
-        # file name without extension
-        return str(Path(absolute_script_path).stem).replace("-","_")
-    
-    @staticmethod
     def load(prim: pxr.Usd.Prim) -> List[Type[BehaviorScript]]:
         if not isinstance(prim, pxr.Usd.Prim):
             raise TypeError("prim must be a pxr.Usd.Prim")
@@ -623,10 +392,7 @@ class BehaviorScriptLoader:
         if absolute_script_path is None:
             raise FileExistsError(f"file does not exist at script path '{behavior_model.script_path}'")
         
-        package_name = BehaviorScriptLoader.get_package_name(absolute_script_path)
-        module_name = BehaviorScriptLoader.get_module_name(absolute_script_path)
-        
-        module = ModuleLoader.load(absolute_script_path, package_name, module_name)
+        module = ModuleLoader.load(absolute_script_path)
 
         behavior_script_types: List[Type[BehaviorScript]] = []
         for name, obj in module.__dict__.items():

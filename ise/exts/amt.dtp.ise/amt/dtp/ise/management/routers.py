@@ -2,7 +2,8 @@ import copy
 import os
 import pathlib
 import shutil
-from typing import Annotated, Any, List, Optional, Callable, Dict, Type
+from pathlib import Path
+from typing import Annotated, Any, List, Optional, Callable, Dict, Tuple, Type
 
 from amt.dtp.ise.service.subscription import SubscriptionService
 from fastapi import Depends, FastAPI, Form, HTTPException, status, UploadFile, File
@@ -13,7 +14,7 @@ import omni
 import omni.usd
 import pxr
 import pxr.Usd
-from pydantic import Json
+from pydantic import BaseModel, Json
 import uvicorn
 import asyncio
 import threading
@@ -30,13 +31,16 @@ from ..__version__ import __version__
 
 from ..coprocessor.client import MeshData
 from ..entity.workpiece import DeformableWorkpiece, MeshGenerator, RigidWorkpiece
-from amt.dtp.iss.clients.coprocessor import CoProcessorClient, GeometryRefineRequest
-from amt.dtp.iss.clients.service import *
+from amt.dtp.iss.client.coprocessor import CoProcessorClient, GeometryRefineRequest
+from amt.dtp.iss.coprocessor._launcher import CoProcessorNotReady
+from ..coprocessor.app import ready_client_async
+from ..service.coprocessor import CoProcessorService
+from amt.dtp.iss.client.management import *
 from amt.dtp.iss.packaging.environment import PackageValidationError, extract
 from amt.dtp.iss.models import *
 from amt.dtp.iss.geometry import *
-from amt.dtp.iss.clients.coprocessor import *
-from .core import ApiController
+from amt.dtp.iss.client.coprocessor import *
+from .core import ManagementApi
 from ..entity.workpiece import *
 from amt.dtp.iss.logging import _logger
 #from ..service.logging import _logger
@@ -51,6 +55,18 @@ _process_pool = ProcessPoolExecutor()
 
 #_process_pool = ThreadPoolExecutor()
 routers: List[ServiceAPIRouter] = []
+
+
+async def _coprocessor_client() -> CoProcessorClient:
+    """The coprocessor's client for a route that needs it: waits for a coprocessor that is still starting (it
+    starts in the background, ADR-0053), off this API's event loop, and answers 503 with the reason when it is not
+    ready within the limit or failed to start."""
+    try:
+        return await ready_client_async()
+    except CoProcessorNotReady as ex:
+        # NOTE (error channel, planned): a caller learns of a failed coprocessor here, request by request; the
+        # common error channel (draft spec in the local scratch docs) is to report it once, unasked.
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(ex))
 
 
 
@@ -104,6 +120,13 @@ async def extension_ping() -> None:
 )
 async def extension_version() -> str:
     return __version__
+
+@_extension_router.get(
+    "/coprocessor",
+    summary="Get the state of the co-processor's start: stopped, installing, starting, ready, failed, or disabled."
+)
+async def extension_coprocessor() -> CoProcessorStatus:
+    return CoProcessorStatus(**CoProcessorService().status())
 
 @_extension_router.get(
     "/configuration/path",
@@ -194,7 +217,7 @@ async def timeline_info() -> TimelineInfoReponse:
             error=SubscriptionService().error
         )
     
-    return await ApiController().run_coro_on_isaac_loop(run())
+    return await ManagementApi().run_coro_on_isaac_loop(run())
 
 
 @_timeline_router.post(
@@ -212,7 +235,7 @@ async def timeline_play() -> None:
                 detail=f"Exception playing: {ex}",
             )
     
-    await ApiController().run_coro_on_isaac_loop(run())
+    await ManagementApi().run_coro_on_isaac_loop(run())
 
 
 @_timeline_router.post(
@@ -230,7 +253,7 @@ async def timeline_pause() -> None:
                 detail=f"Exception pausing: {ex}",
             )
     
-    await ApiController().run_coro_on_isaac_loop(run())
+    await ManagementApi().run_coro_on_isaac_loop(run())
 
 
 @_timeline_router.post(
@@ -248,7 +271,7 @@ async def timeline_stop() -> None:
                 detail=f"Exception stopping: {ex}",
             )
     
-    await ApiController().run_coro_on_isaac_loop(run())
+    await ManagementApi().run_coro_on_isaac_loop(run())
 
 
 
@@ -312,7 +335,7 @@ async def environment_close() -> None:
                 detail=f"Error opening environment: {error}",
             )
     
-    await ApiController().run_coro_on_isaac_loop(run())
+    await ManagementApi().run_coro_on_isaac_loop(run())
 
 
 @_environment_router.get(
@@ -364,7 +387,7 @@ async def environment_open(request: EnvironmentIdRequest) -> None:
                 detail=f"Error opening environment: {error}",
             )
     
-    return await ApiController().run_coro_on_isaac_loop(run(usd_path))
+    return await ManagementApi().run_coro_on_isaac_loop(run(usd_path))
 
 
 @_environment_router.delete(
@@ -495,7 +518,7 @@ async def _workpiece_generate_face_cube(request: WorkpieceSpawnCubeRequest) -> F
     face_geometry = FaceTransformer.transform(face_geometry, request.position, request.orientation)
     maximum_edge_length = ConfigurationService().configuration.maximum_edge_length
 
-    client = CoProcessorClient()
+    client = await _coprocessor_client()
     face_geometry = await client.geometry_refine_async(
         GeometryRefineRequest(
             face_geometry=face_geometry,
@@ -509,7 +532,7 @@ async def _workpiece_generate_face_cylinder(request: WorkpieceSpawnCylinderReque
     face_geometry = FaceTransformer.transform(face_geometry, request.position, request.orientation)
     maximum_edge_length = ConfigurationService().configuration.maximum_edge_length
 
-    client = CoProcessorClient()
+    client = await _coprocessor_client()
     face_geometry = await client.geometry_refine_async(
         GeometryRefineRequest(
             face_geometry=face_geometry,
@@ -523,7 +546,7 @@ async def _workpiece_generate_face_sphere(request: WorkpieceSpawnSphereRequest) 
     face_geometry = FaceTransformer.transform(face_geometry, request.position)
     maximum_edge_length = ConfigurationService().configuration.maximum_edge_length
 
-    client = CoProcessorClient()
+    client = await _coprocessor_client()
     face_geometry = await client.geometry_refine_async(
         GeometryRefineRequest(
             face_geometry=face_geometry,
@@ -541,7 +564,7 @@ async def _workpiece_generate_face_arbitrary(request: WorkpieceSpawnFaceRequest)
     face_geometry = FaceTransformer.transform(request.geometry, request.position, request.orientation)
     maximum_edge_length = ConfigurationService().configuration.maximum_edge_length
 
-    client = CoProcessorClient()
+    client = await _coprocessor_client()
     face_geometry = await client.geometry_refine_async(
         GeometryRefineRequest(
             face_geometry=face_geometry,
@@ -556,7 +579,7 @@ async def _workpiece_generate_face_stl(request: WorkpieceSpawnStlRequest, file: 
     if not isinstance(file, bytes):
         raise TypeError("file must be of type bytes")
     
-    client = CoProcessorClient() # TODO: configure coprocessor url, or lazy load global client.
+    client = await _coprocessor_client() # TODO: configure coprocessor url, or lazy load global client.
     response = client.geometry_convert_stl_to_face(file, GeometryConvertStlToFaceRequest(units=request.units))
     if len(response.face_geometries) != 1:
         raise Exception(f"invalid number of bodies in STL file: {len(response.face_geometries)}")
@@ -564,7 +587,7 @@ async def _workpiece_generate_face_stl(request: WorkpieceSpawnStlRequest, file: 
     face_geometry = FaceTransformer.transform(face_geometry, request.position, request.orientation)
     maximum_edge_length = ConfigurationService().configuration.maximum_edge_length
 
-    client = CoProcessorClient()
+    client = await _coprocessor_client()
     face_geometry = await client.geometry_refine_async(
         GeometryRefineRequest(
             face_geometry=face_geometry,
@@ -603,7 +626,7 @@ async def _workpiece_generate_point_stl(request: WorkpieceSpawnStlRequest, file:
     if not isinstance(file, bytes):
         raise TypeError("file must be of type bytes")
     
-    client = CoProcessorClient() # TODO: configure coprocessor url, or lazy load global client.
+    client = await _coprocessor_client() # TODO: configure coprocessor url, or lazy load global client.
     response = client.geometry_convert_stl_to_face(file, GeometryConvertStlToFaceRequest(units=request.units))
     if len(response.face_geometries) != 1:
         raise Exception(f"invalid number of bodies in STL file: {len(response.face_geometries)}")
@@ -681,7 +704,7 @@ async def workpiece_spawn_rigid_cube(request: WorkpieceSpawnCubeRequest) -> None
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     face_data = await _workpiece_generate_face_cube(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/rigid/cylinder",
@@ -696,7 +719,7 @@ async def workpiece_spawn_rigid_cylinder(request: WorkpieceSpawnCylinderRequest)
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     face_data = await _workpiece_generate_face_cylinder(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/rigid/sphere",
@@ -711,7 +734,7 @@ async def workpiece_spawn_rigid_sphere(request: WorkpieceSpawnSphereRequest) -> 
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
         
     face_data = await _workpiece_generate_face_sphere(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/rigid/arbitrary",
@@ -726,7 +749,7 @@ async def workpiece_spawn_rigid_arbitrary(request: WorkpieceSpawnFaceRequest) ->
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
         
     face_data = await _workpiece_generate_face_arbitrary(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/rigid/stl",
@@ -742,7 +765,7 @@ async def workpiece_spawn_rigid_stl(request: Json[WorkpieceSpawnStlRequest], fil
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
         
     face_data = await _workpiece_generate_face_stl(request, await file.read())
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/deformable/cube",
@@ -757,7 +780,7 @@ async def workpiece_spawn_deformable_cube(request: WorkpieceSpawnCubeRequest) ->
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
         
     face_data = await _workpiece_generate_face_cube(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/deformable/cylinder",
@@ -772,7 +795,7 @@ async def workpiece_spawn_deformable_cylinder(request: WorkpieceSpawnCylinderReq
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
         
     face_data = await _workpiece_generate_face_cylinder(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/deformable/sphere",
@@ -787,7 +810,7 @@ async def workpiece_spawn_deformable_sphere(request: WorkpieceSpawnSphereRequest
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
         
     face_data = await _workpiece_generate_face_sphere(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/deformable/arbitrary",
@@ -802,7 +825,7 @@ async def workpiece_spawn_deformable_arbitrary(request: WorkpieceSpawnFaceReques
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     face_data = await _workpiece_generate_face_arbitrary(request)
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/deformable/stl",
@@ -818,7 +841,7 @@ async def workpiece_spawn_deformable_stl(request: Json[WorkpieceSpawnStlRequest]
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     face_data = await _workpiece_generate_face_stl(request, await file.read())
-    await ApiController().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(face_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/particle/cube",
@@ -833,7 +856,7 @@ async def workpiece_spawn_particle_cube(request: WorkpieceSpawnCubeRequest) -> N
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_cube(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/particle/cylinder",
@@ -848,7 +871,7 @@ async def workpiece_spawn_particle_cylinder(request: WorkpieceSpawnCylinderReque
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_cylinder(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/particle/sphere",
@@ -863,7 +886,7 @@ async def workpiece_spawn_particle_sphere(request: WorkpieceSpawnSphereRequest) 
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_sphere(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/particle/arbitrary",
@@ -878,7 +901,7 @@ async def workpiece_spawn_particle_arbitrary(request: WorkpieceSpawnPointRequest
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_arbitrary(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/particle/stl",
@@ -894,7 +917,7 @@ async def workpiece_spawn_particle_stl(request: Json[WorkpieceSpawnStlRequest], 
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_stl(request, await file.read())
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/voxel/cube",
@@ -909,7 +932,7 @@ async def workpiece_spawn_voxel_cube(request: WorkpieceSpawnCubeRequest) -> None
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_cube(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/voxel/cylinder",
@@ -924,7 +947,7 @@ async def workpiece_spawn_voxel_cylinder(request: WorkpieceSpawnCylinderRequest)
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_cylinder(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/voxel/sphere",
@@ -939,7 +962,7 @@ async def workpiece_spawn_voxel_sphere(request: WorkpieceSpawnSphereRequest) -> 
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_sphere(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/voxel/arbitrary",
@@ -954,7 +977,7 @@ async def workpiece_spawn_voxel_arbitrary(request: WorkpieceSpawnPointRequest) -
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_arbitrary(request)
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.post(
     "/spawn/voxel/stl",
@@ -970,7 +993,7 @@ async def workpiece_spawn_voxel_stl(request: Json[WorkpieceSpawnStlRequest], fil
             raise Exception(f"Workpiece with id '{request.model.id}' already exists.")
 
     point_data = await _workpiece_generate_point_stl(request, await file.read())
-    await ApiController().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
+    await ManagementApi().run_coro_on_isaac_loop(run(point_data, request.material, request.model))
 
 @_workpiece_router.get(
     "/list",
@@ -1143,7 +1166,7 @@ async def asset_spawn(request: AssetSpawnRequest) -> None:
         
         spawn_prim(usd_path, request.path, None, request.position, request.orientation)
     
-    return await ApiController().run_coro_on_isaac_loop(run(request))
+    return await ManagementApi().run_coro_on_isaac_loop(run(request))
 
 
 @_asset_router.delete(

@@ -40,12 +40,14 @@ ignore_imports =
     amt.dtp.iss.control.transducer.models.pose -> pxr
     amt.dtp.iss.packaging.validation -> pxr
 
-# The coprocessor's boundary is engine-neutral (ADR-0032): from the lib only `geometry`, `models`, `clients` and
-# `logging`; never `control`, `packaging` or `devices` (the lib's other domains; add a new domain here when one is
-# created, since a forbidden list is the only way import-linter can state an allow-list); nothing from Isaac Sim
-# and nothing from the extension.
+# The coprocessor's boundary is engine-neutral (ADR-0032): from the lib only `geometry`, `models`, `client` and
+# `logging`; never `control`, `packaging`, `devices`, `iiot` or `coprocessor` (the lib's other domains; add a new
+# domain here when one is created, since a forbidden list is the only way import-linter can state an allow-list);
+# nothing from Isaac Sim and nothing from the extension. The lib's private modules (a leading underscore: extension-only
+# code kept in the lib to be tested, ADR-0049) are forbidden too; the ones in allowed domains are listed by name
+# (`models._editing`; `packaging._loader` and `coprocessor._launcher` fall under their forbidden domains).
 [importlinter:contract:coprocessor-boundary]
-name = The coprocessor (amt.dtp.iscp) imports from the lib only geometry, models, clients and logging
+name = The coprocessor (amt.dtp.iscp) imports from the lib only geometry, models, client and logging
 type = forbidden
 source_modules =
     amt.dtp.iscp
@@ -53,6 +55,9 @@ forbidden_modules =
     amt.dtp.iss.control
     amt.dtp.iss.packaging
     amt.dtp.iss.devices
+    amt.dtp.iss.iiot
+    amt.dtp.iss.coprocessor
+    amt.dtp.iss.models._editing
     amt.dtp.ise
     omni
     isaacsim

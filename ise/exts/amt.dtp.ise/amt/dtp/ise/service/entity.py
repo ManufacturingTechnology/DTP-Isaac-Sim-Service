@@ -152,13 +152,13 @@ class EntityService(Service):
             # Stopped, not playing
             # Hot reload modified modules
             modified_modules = ModuleLoader.get_modified_modules()
-            if modified_modules is not None:
+            if modified_modules:
                 #self._destroy()
                 self._behavior_cache.clear()
-                for modified_module in modified_modules:
-                    _logger.debug(f"Reloading {modified_module[0]}...")
-                    ModuleLoader.load(*modified_module)
-                    _logger.debug(f"Reloaded {modified_module[0]}")
+                for module_path in modified_modules:
+                    _logger.debug(f"Reloading {module_path}...")
+                    ModuleLoader.load(module_path)
+                    _logger.debug(f"Reloaded {module_path}")
                 #self._initialize()
                 self._behavior_cache.build()
 

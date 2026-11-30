@@ -165,8 +165,8 @@ Severity semantics:
 
 Notes:
 - **`delete` list ops** are checked for form, and every finding is reported as `PATH-DELETE-LIST-OP`
-  (info) instead of its usual rule; they are never checked for existence. The user decided this for
-  absolute paths (decision 3); applying it to backslash and escapes-root entries too is this
+  (info) instead of its usual rule; they are never checked for existence. Decision 3 (the user) sets
+  this for absolute paths; applying it to backslash and escapes-root entries too is this
   implementation's reading of the same reason (a deleted entry can't affect loading), so a `../`
   entry in a `delete` list does not fail an upload either. Revisit if that reading is wrong.
 - **Stem comparison is case-insensitive** (`Robot.usd` + `robot.usda` is a duplicate): the entry lookup
@@ -245,7 +245,7 @@ Each finding is a `PathIssue` (pydantic, frozen):
 - `iss/src/amt/dtp/iss/packaging/asset.py` is an unused twin (nothing calls it; the asset routes use
   `environment.extract`): it applies the same checks (entry layer plus `package_errors`) but raises a plain
   `Exception`.
-- **Upload routes** (`ise/exts/amt.dtp.ise/amt/dtp/ise/api/routers.py`, `environment_upload` and
+- **Upload routes** (`ise/exts/amt.dtp.ise/amt/dtp/ise/management/routers.py`, `environment_upload` and
   `asset_upload`; both call `environment.extract`, so an asset needs a `main.*` entry too): an upload
   that isn't a `.zip` with a zip content type is 415; a `PackageValidationError` from `extract()` becomes **HTTP 422** with
   `detail = {"message": …, "errors": [...]}`; other extraction failures are 500. The existing
@@ -256,7 +256,7 @@ Each finding is a `PathIssue` (pydantic, frozen):
   message lists the errors (`_raise_for_upload_status`).
 - Validation in the extension uses `pxr` (binary layers are checked); a client without `pxr` reports
   binary layers as `LAYER-NOT-CHECKED` (info) and leaves them to the server. It runs synchronously inside
-  the async upload handler, which runs on the ISE API's own server thread (an `ApiHost`, ADR-0024), not on
+  the async upload handler, which runs on the Management API's own server thread (an `ApiHost`, ADR-0024), not on
   Isaac Sim's main loop; it blocks that API's other requests meanwhile. A large testbed takes seconds (a
   probe with `pxr` over a set of about a dozen testbeds, binary layers included, took roughly 9 s per pass).
   Thread safety of `Sdf.Layer.OpenAsAnonymous` off Kit's main thread was not checked ❓.

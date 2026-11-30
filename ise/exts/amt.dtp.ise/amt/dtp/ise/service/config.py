@@ -16,7 +16,7 @@ import threading
 import time
 import logging
 
-from amt.dtp.iss.clients.service import ApplicationConfiguration
+from amt.dtp.iss.client.management import ApplicationConfiguration
 from .core import Service
 from .subscription import SubscriptionService, SubscriptionSet
 from amt.dtp.iss.logging import _logger

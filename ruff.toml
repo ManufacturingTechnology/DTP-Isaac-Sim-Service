@@ -33,11 +33,11 @@ select = ["E", "F", "W", "I", "UP", "B", "N", "ANN001", "ANN201", "T201", "Q"]
 
 # Off, each with its reason (the style draft §6 and §2; "open" = a decision the user has not confirmed yet).
 ignore = [
-    "TRY002", # raise Exception(...): the user's code does it on purpose (draft §2.8); not selected, recorded as off
+    "TRY002", # raise Exception(...): the hand-written code does it on purpose (draft §2.8); not selected, recorded as off
     "TRY003", # long messages in the raise: the "<name> must be ..." messages are the practice (draft §2.8)
     "BLE001", # blind `except Exception`: deliberate around Isaac Sim calls and in servers (draft §2.8)
     "D1",     # missing docstrings (D100-D107): docstrings are not required everywhere (draft §2.4, open)
-    "ERA001", # commented-out code: kept in place in the user's files (draft §2.4, open)
+    "ERA001", # commented-out code: kept in place in the hand-written files (draft §2.4, open)
     "UP006",  # `List[int]` -> `list[int]`: the typing-module spellings stay until §2.5 is decided (open)
     "UP035",  # `from typing import List`: the import side of UP006, the same decision (open)
     "UP007",  # `Union[X, Y]` -> `X | Y`: the same decision (draft §2.5, open)

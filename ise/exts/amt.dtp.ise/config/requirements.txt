@@ -1,2 +1,5 @@
 # Only pure python packages (not c++ wrapper packages, etc.) can be loaded into pip_prebundle
 paho-mqtt==2.1.0
+# The lib's `kafka` and `modbus` extras (the IIoT transports, ADR-0050): pure Python, no dependencies of their own.
+kafka-python==3.0.13
+pymodbus==3.16.2

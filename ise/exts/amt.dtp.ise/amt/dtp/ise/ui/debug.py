@@ -25,7 +25,8 @@ import pxr.Vt
 
 from .core import ExtensionWindow
 from ..coprocessor.client import MeshData
-from amt.dtp.iss.clients.coprocessor import CoProcessorClient, GeometryRequest, GeometryResponse
+from ..coprocessor.app import ready_client
+from amt.dtp.iss.client.coprocessor import CoProcessorClient, GeometryRequest, GeometryResponse
 from amt.dtp.iss.models import FaceGeometry, MaterialProperties
 from amt.dtp.iss.logging import _logger
 from ..service.entity import EntityService
@@ -570,7 +571,7 @@ class StampingTest:
                         return
 
                     # Run boolean subtract, workpiece minus trim punches; blocking, so no frame passes before the replace
-                    client = CoProcessorClient()
+                    client = ready_client()  # waits for a coprocessor that is still starting (ADR-0053)
                     request = GeometryRequest(workpiece=[workpiece_geometry], tools=tool_geometries)
                     response: GeometryResponse = client.difference(request)
 

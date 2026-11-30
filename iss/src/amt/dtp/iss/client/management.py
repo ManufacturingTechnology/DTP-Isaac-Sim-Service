@@ -1,13 +1,29 @@
 import io
 import os
 
-from pydantic import BaseModel
-from typing import Optional, List, Tuple
+from pydantic import BaseModel, Field, field_validator
+from typing import Optional, List, Tuple, Literal
 from pathlib import Path
 import requests
 
 from amt.dtp.iss.models import *
 from amt.dtp.iss.packaging.environment import *
+
+class CoProcessorStatus(BaseModel):
+    """The state of the coprocessor's start, as `GET /api/extension/coprocessor` reports it (ADR-0053)."""
+
+    state: Literal["stopped", "installing", "starting", "ready", "failed", "disabled"] = Field(
+        description="stopped: not running. installing: the first-start install of the unbundled zip is running "
+                    "(minutes). starting: launched, not answering yet. ready: answering. failed: the install or "
+                    "the start failed (see error). disabled: the extension does not start the coprocessor "
+                    "(autostart_coprocessor is off).")
+    source: Optional[str] = Field(None, description="The launch path: the development venv, the platform's bundle, "
+                                                    "or the first-start install.")
+    error: Optional[str] = Field(None, description="What a failed start reported.")
+    version: Optional[str] = Field(None, description="The version the coprocessor reported when it became ready.")
+    ready_after_s: Optional[float] = Field(None, description="Seconds from the launch of the process to its first "
+                                                             "answer.")
+
 
 class TimelineInfoReponse(BaseModel):
     is_playing: bool
@@ -331,7 +347,7 @@ def _raise_for_upload_status(response: requests.Response) -> None:
     response.raise_for_status()
 
 
-class ApiClient:
+class ManagementClient:
     
     def __init__(self, base_url = "http://127.0.0.1:8012/"):
         # use 127.0.0.1 instead of localhost, because localhost may try IPV6 name resolution first and fail,
@@ -374,6 +390,12 @@ class ApiClient:
         if not isinstance(response.text, str):
             raise TypeError("api returned non-string")
         return response.text.lstrip("\"").rstrip("\"")
+
+    def extension_coprocessor(self) -> CoProcessorStatus:
+        """The state of the coprocessor's start (it starts in the background: poll this until ``ready``)."""
+        response: requests.Response = requests.get(f"{self._base_url}/extension/coprocessor")
+        response.raise_for_status()
+        return CoProcessorStatus.model_validate_json(response.content)
 
     def extension_configuration_path(self) -> str:
         response: requests.Response = requests.get(f"{self._base_url}/extension/configuration/path")

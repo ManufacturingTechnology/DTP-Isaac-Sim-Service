@@ -155,13 +155,17 @@ Rules:
   the invariant makes its cost visible then.
 - **L2. Organized by domain, not by consumer.** Once nothing is copied (R1), "what gets included" stops being a
   question: every consumer imports what it uses. Top-level modules: `models`, `control` (host, component, core,
-  segment, robot, motion, codegen, transducer models), `clients` (service, coprocessor), `packaging` (environment,
+  segment, robot, motion, codegen, transducer models), `client` (service, coprocessor), `packaging` (environment,
   validation, cleanup), `geometry`, `devices`, `logging`. The coprocessor's request and response models are a domain
   (`geometry`), not a consumer folder. **As built (phase 3):** the modules were moved onto those names as pure moves
-  (`apiclient` -> `clients.service`, `coprocessorclient` -> `clients.coprocessor`, `environment` / `validation` /
-  `asset` -> `packaging.*`, `package_cleanup` -> `packaging.cleanup`, `model_editing` -> `models.editing`), so the
-  coprocessor's request and response models still live with its client in `clients.coprocessor`, not in `geometry`;
-  splitting them out is a later, non-pure change.
+  (`apiclient` -> `client.management`, `coprocessorclient` -> `client.coprocessor`, `environment` / `validation` /
+  `asset` -> `packaging.*`, `package_cleanup` -> `packaging.cleanup`, `model_editing` -> `models._editing`), so the
+  coprocessor's request and response models still live with its client in `client.coprocessor`, not in `geometry`;
+  splitting them out is a later, non-pure change. **As built (2026-11-10, plan 10, ADR-0048):** two domains added
+  from the extension, `iiot` (`mqtt`, `mtconnect`: the adapters behavior scripts use) and `coprocessor` (`_launcher`, private:
+  the process side; the client stays in `client.coprocessor`); `packaging.scripts` (the behavior script model; the
+  loader is the private `packaging._loader`) and `control.transducer.declarations` (the transducer interfaces and the declarative layer) hold
+  the pure parts split out of Isaac-bound extension modules.
 - **L3. Extras:** `usd` (`usd-core==<record.usd>`, §6, for client programs and the Tier 2 tests), `dev` (pytest,
   ruff, mypy, build). `usd-core` is never a hard dependency of the lib: it would pull a ~12 MB compiled wheel into
   every `pip install amt-dtp-iss`, and inside Isaac it would shadow Isaac's own `pxr`. Its license is permissive and
@@ -175,13 +179,13 @@ Rules:
   Isaac adapter of the service; the lib is its interface.
 - **E2. The audit is deferred to its own phase** (§18, phase 4): first-pass inventory (V, `grep -L` on the Isaac
   modules) found five extension modules with no direct Isaac import (`coprocessor/app.py`, `iiot/core.py`,
-  `iiot/mtconnect.py`, `service/api.py`, `service/core.py`); the real audit reads each file for indirect use. It
+  `iiot/mtconnect.py`, `service/management.py`, `service/core.py`); the real audit reads each file for indirect use. It
   runs after the lib is a dependency (phase 3), because moves across a boundary that is itself being redefined
   double the diff; and the lib is audited the other way (things that migrated there against E1).
   **As built (phase 7, 2026-11-03):** every extension module (46) was audited (V, `ast` over imports at module level
   and inside functions, each candidate read, consumers found in this repository and in the testbeds' behavior
   scripts); the lib the other way. **Nothing moved.** Of the first pass's five, `coprocessor/app.py` now imports
-  `carb.tokens` inside a function (phase 5) and `service/api.py` imports only Isaac modules; `service/core.py`
+  `carb.tokens` inside a function (phase 5) and `service/management.py` imports only Isaac modules; `service/core.py`
   (the services' start/stop interface, driven by `on_startup` / `on_shutdown`) stays as the extension's lifecycle
   frame. The two IIoT adapters, `iiot/mtconnect.py` and `iiot/core.py`, are pure Python and belong in the lib by
   E1, but stay until three things the user decides are settled: a lib domain for them (L2 names none), `paho-mqtt`
@@ -189,7 +193,13 @@ Rules:
   `amt.dtp.ise.iiot`. Seven modules import Isaac only inside functions and are extension-bound anyway (Kit's
   extension manager and version API, the record and `extension.toml` beside the extension, cuMotion). The lib has
   no violation: the two in-function `pxr` uses are the accepted optional ones, and the wheel test keeps it so.
-  Verdicts and reasons: `Reference/dev-environment.md`, "Lib/extension boundary".
+  Verdicts and reasons: `Reference/dev-environment.md`, "Lib/extension boundary". **As built (2026-11-10, plan 10,
+  phases A–C, ADR-0048):** the two IIoT adapters moved (`amt.dtp.iss.iiot`, `paho-mqtt` a lib dependency), the
+  launcher's pure core moved (`amt.dtp.iss.coprocessor._launcher`, the Isaac side injected by the extension's
+  `coprocessor/app.py`), the script loader and the declarative layer moved (`packaging.scripts`,
+  `control.transducer.declarations`, the extension's `Transducer` / `Sensor` / `Actuator` / `AutomationComponent`
+  on their bases), each with tests. The services stay (the user, 2026-11-10). The testbeds' imports follow in
+  phase D. Details: `Reference/dev-environment.md`, "The refactor of 2026-11-10".
 
 ### 5.3 The coprocessor
 
@@ -199,7 +209,7 @@ Rules:
 - **C5. The coprocessor's boundary is engine-neutral, and a rule keeps it so** (round 5). Its HTTP API is what any
   engine adapter would call (lib as client → engine adapter → coprocessor is already the shape: the adapter launches
   it, the lib's client talks to it). Its own code imports from the lib only the coprocessor client, `geometry` and
-  `models` (V, `grep` over `iscp/src`: `clients.coprocessor`, `geometry`, `models`). The rule:
+  `models` (V, `grep` over `iscp/src`: `client.coprocessor`, `geometry`, `models`). The rule:
   **the coprocessor imports from the lib only the `geometry` domain, the models it serves, the coprocessor client
   types and `logging`; never `control`, `packaging`, `devices`, and never `pxr`**, enforced by a test like the lib's
   Isaac-import test. The name ISCP is Isaac-specific and stays so until a second engine exists (the same rule as
@@ -528,7 +538,7 @@ Four extension zips, then (decided, round 5), plus the docs zip and the two whee
   bundle (≈ 250 MB unpacked); two versions must never be enabled together (the Manager prevents it; the ports are
   fixed); autoload must be set again after an upgrade.
 
-### 7.4 License review of the bundle (the gate the user asked for)
+### 7.4 License review of the bundle
 
 Redistributing the wheels unmodified, with their `.dist-info/licenses/` intact, is what `pip install --target` does,
 so every license text travels with its package. Read from the wheels on 2026-11-03 (V unless marked):
@@ -708,7 +718,7 @@ workspace or folder level" ([VS Code: Python environments](https://code.visualst
 legacy `python.venvFolders` is `machine`-scoped (V, the manifest) and can't be committed. So `iss/.vscode/settings.json`
 (new) and `iscp/.vscode/settings.json` carry `"python-envs.workspaceSearchPaths": ["venv-linux", "venv-windows"]`
 (folder names, no interpreter path pinned); `iscp` keeps its `defaultInterpreterPath` line. ❓ That the venvs then
-appear in the interpreter list is for the user's VS Code to confirm. (5) The workspace file lists `iss`, `iscp`, `ise`,
+appear in the interpreter list is to be checked in VS Code. (5) The workspace file lists `iss`, `iscp`, `ise`,
 `docs`, `container` and no settings.
 
 ## 10. Docs
@@ -716,7 +726,7 @@ appear in the interpreter list is for the user's VS Code to confirm. (5) The wor
 - **T1.** The site is built once from `docs/public/` (the public site, `mkdocs.yml`; the developer site,
   `mkdocs.dev.yml`, adds `docs/agents/` and `docs/scratch/` through a staged tree and is never shipped:
   `documentation-structure.md`, ADR-0045), written to `docs/dist/`, zipped as a release artifact, and embedded in
-  the extension at `exts/amt.dtp.ise/docs/` (`ise/makefile` copies `../docs/dist/`), where `api/core.py` serves it
+  the extension at `exts/amt.dtp.ise/docs/` (`ise/makefile` copies `../docs/dist/`), where `management/core.py` serves it
   with `StaticFiles` on port 8012 (V). The embedded copy always matches the installed version.
 - **T2. CONTRIBUTING.md is a pointer; the content is the *Contributing* page** (decided 2026-11-03, **done in
   round 5**). GitHub surfaces `CONTRIBUTING.md` in PR and issue flows, so it exists: purpose, the links to the
@@ -769,10 +779,14 @@ Python) run `.github/scripts/isaac-test.py`, which launches `kit.exe apps/isaacs
 user's Kit config left out, Kit's log in the gitignored `ise/build/isaac-test/`, and a default extension
 configuration; the in-Kit script checks the extension, the lib's import and version, the record (I4), the platform
 status, the four APIs and the coprocessor's version, writes `result.json` and quits Kit with the status; the driver
-adds the coprocessor's launch path and answer time from the log (10 s budget from a bundle, 180 s otherwise), prints
+adds the coprocessor's launch path and answer time from the log (10 s budget from a bundle, 180 s otherwise; since
+ADR-0053, 2026-11-30, the in-Kit script measures the first start, 30 s from a bundle, and a second start, 10 s,
+itself, and the driver's log reading is only the fallback), prints
 the summary and exits non-zero on a FAIL. Deviations from the row above: the offline harnesses are **not** part of
 it (they stay in Scratch, phase 4); the lib's version check is SKIP, not FAIL, from a dev-mode checkout (the link
-has no metadata). First run (Windows, built state): 58 s, 10 of 11 checks pass; the coprocessor ran from the
+has no metadata), and so is the coprocessor's when it runs from the development venv, whose editable install was made
+without the build's `VERSION` file and reports `0.0.0` (2026-11-12); the driver fails that SKIP from any other launch
+path. First run (Windows, built state): 58 s, 10 of 11 checks pass; the coprocessor ran from the
 Windows bundle on Isaac's interpreter and answered in 5.1 s (check 6 of §14 holds for it); **the one FAIL is
 `amt.dtp.iss.__version__` = `0.0.0+unknown` inside Kit**, because Kit's fast importer serves `pip_prebundle`
 outside `sys.path` and resolves distribution names as module names (V, Kit's source; detail and the fix in
@@ -819,7 +833,9 @@ to run when Isaac Sim wasn't asked for. AGENTS.md's Environment summary and `CLA
 5. Tier 1 fails when a pin disagrees with the record, or when a tracked file states another Isaac version; `make
    check` fails when a closure (extras included) has a distribution that is neither `ALLOWED` nor `REVIEWED`.
 6. In Isaac (Tier 3), from a platform zip: the extension loads; `amt.dtp.iss.__version__` equals the extension's
-   version; the coprocessor is up within 10 s on first start with no network, on Isaac's interpreter; its
+   version; the coprocessor is up with no network, on Isaac's interpreter, within 30 s on the first start after the
+   zip is unpacked and within 10 s on a later start (ADR-0053; "10 s on first start" until 2026-11-30, which a
+   freshly unpacked bundle does not meet: about 12 s measured on Windows, for its first read and its bytecode); its
    `GET /application/version` equals the extension's; `Usd.GetVersion()` equals the record. From the unbundled zip:
    the same, except that the first start may take minutes and needs network (today's behavior).
 7. `make dev` / `dev.bat` on a fresh clone with the symlink produce `settings.json`, the links, the venvs and a

@@ -73,13 +73,17 @@ def _configure_uvicorn_logging_to_callback():
         logger.propagate = False # keep it from also going to root handlers
 
 
-class ApiController(ApiHost):
-    """The ISE API (port 8012): the extension's own routes (``api/routers.py``) under ``/api``, the static docs site at
-    ``/``, uvicorn's logs forwarded to the extension's logger. It is an
-    :class:`~..lib.control.host.ApiHost` (ADR-0024): the server runs on its own thread with its own loop, and handlers
-    run Isaac-touching code on Isaac Sim's main loop with :meth:`run_coro_on_isaac_loop` (an alias of
-    :meth:`~..lib.control.host.ApiHost.run_coro_on_main_loop`). A singleton."""
-    _singleton: Optional["ApiController"] = None
+class ManagementApi(ApiHost):
+    """The Management API (port 8012): the management plane of this Isaac Sim instance, which an external system (an
+    orchestrator, a script, a person) sets up and drives a simulation session through: the application and the
+    extension, the timeline, environments, assets and workpieces (the routes in ``management/routers.py``, under
+    ``/api``), plus the static docs site at ``/``, with uvicorn's logs forwarded to the extension's logger. Never
+    machine control (the control APIs). The lib's client is ``amt.dtp.iss.client.management.ManagementClient``.
+
+    An :class:`amt.dtp.iss.control.host.ApiHost` (ADR-0024): the server runs on its own thread with its own loop,
+    and handlers run Isaac-touching code on Isaac Sim's main loop with :meth:`run_coro_on_isaac_loop` (an alias of
+    :meth:`~amt.dtp.iss.control.host.ApiHost.run_coro_on_main_loop`). A singleton."""
+    _singleton: Optional["ManagementApi"] = None
     _singleton_intialized = False
 
     def __new__(cls, *args, **kwargs):
@@ -125,8 +129,8 @@ class ApiController(ApiHost):
 
     def stop(self, timeout: float = 5.0):
         super().stop(timeout)
-        ApiController._singleton = None
-        ApiController._singleton_intialized = False
+        ManagementApi._singleton = None
+        ManagementApi._singleton_intialized = False
 
     async def run_coro_on_isaac_loop(self, coro: Coroutine[Any, Any, Any]) -> Any:
         """Run ``coro`` on Isaac Sim's main loop and wait for its result (an alias of ``run_coro_on_main_loop``)."""

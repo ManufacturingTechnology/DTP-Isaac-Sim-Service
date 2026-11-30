@@ -39,10 +39,11 @@ WHAT IT DOES
        exceeded.
     4. Reads `result.json` and Kit's log: the launch path the extension took for the coprocessor (its "Starting the
        coprocessor from the ..." line: the development venv, the bundle on Isaac Sim's interpreter, or the
-       first-start install) and when the coprocessor answered, against the budget for that path: 10 s from a
-       bundle (spec §14: up with no install and no network), 180 s otherwise (a first-start install may take minutes
-       and needs the network; the development venv is in between). Then prints the summary, one line per check, the
-       log's path, and exits 1 on any FAIL (2 when the run itself could not happen).
+       first-start install) for the summary, and, only when the check script wrote no `coprocessor-launch` verdict
+       of its own (it measures the first and a second start from the launcher's own clock, ADR-0053; it is missing
+       when the script died early), when the coprocessor answered, against the first-start budget for that path:
+       30 s from a bundle (spec §14), 180 s otherwise. Then prints the summary, one line per check, the log's path,
+       and exits 1 on any FAIL (2 when the run itself could not happen).
 
 The output folder keeps `kit.log`, `console.log` (Kit's stdout and stderr), `result.json`, the configuration file
 the run used and, for a zip, the unzipped extension (`exts/amt.dtp.ise-<v>/`). It is gitignored (`ise/build/`, kept by `clean`,
@@ -75,17 +76,19 @@ EXTS = ROOT / "ise" / "exts"
 OUT = ROOT / "ise" / "build" / "isaac-test"
 KIT_SCRIPT = Path(__file__).resolve().with_name("isaac-test-kit.py")
 EXT_NAME = "amt.dtp.ise"
-PORTS = {8011: "Isaac Sim's API", 8012: "the ISE API", 8013: "the coprocessor", 8014: "the kinematics service"}
+PORTS = {8011: "Isaac Sim's API", 8012: "the Management API", 8013: "the coprocessor", 8014: "the kinematics service"}
 DEFAULT_APP = "apps/isaacsim.exp.full.kit"
 
 # The coprocessor's time budgets per launch path (seconds from the extension's "Starting the coprocessor" line to the
-# first answer): the bundle needs no install and no network (spec §14 check 6); the others may install or resolve
-BUDGET_BUNDLE_S = 10.0
+# first answer), for the FIRST start, used only when the check script left no verdict of its own: the bundle needs no
+# install and no network, but a freshly unpacked one pays once for its first read (spec §14 check 6, ADR-0053)
+BUDGET_BUNDLE_S = 30.0
 BUDGET_OTHER_S = 180.0
 # Kit's log: `2026-11-03T14:22:23Z [94,962ms] [Info] [channel] message`
 _STAMP = re.compile(r"\[([\d,]+)ms\]")
 _STARTING = re.compile(r"Starting the coprocessor from the (.+?): ")
-_VERSION_LINE = re.compile(r"Coprocessor version (\S+) \(matches the extension\)")
+# The extension's first contact with the coprocessor, whichever way the comparison went (service/coprocessor.py)
+_VERSION_LINE = re.compile(r"Coprocessor version (\S+) (\(matches the extension\)|differs from the extension's)")
 _MARKER = re.compile(r"\[isaac-test\] coprocessor answered .* at ([\d.]+) s after app start")
 # The extension's logger tags its levels [INF] / [WAR] / [ERR] (its IsaacSink); Kit echoes the console copy of the
 # same line with ANSI colors around the tag, which this does not match, so each warning is counted once
@@ -284,7 +287,15 @@ def main(argv: list[str]) -> int:
             + " before it ran or finished; read the log")}
     log_info = read_log(out / "kit.log")
     source = log_info["source"]
-    if "api-coprocessor" in checks and checks["api-coprocessor"]["status"] == "PASS":
+    api = checks.get("api-coprocessor")
+    if api and api["status"] == "SKIP" and source and source != "development venv":
+        # Only the development venv's editable install lacks the build's VERSION file; from the bundle or the
+        # first-start install an unversioned coprocessor is a packaging fault
+        api["status"] = "FAIL"
+        api["note"] = f"launched from the {source}, not the development venv, yet unversioned: {api['note']}"
+    if "coprocessor-launch" in checks:
+        pass  # the check script measured it from the launcher's own clock
+    elif api and api["status"] in ("PASS", "SKIP"):
         budget = BUDGET_BUNDLE_S if source and source.startswith("bundle") else BUDGET_OTHER_S
         if source is None or log_info["started_s"] is None:
             checks["coprocessor-launch"] = {"status": "FAIL", "note":

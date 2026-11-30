@@ -7,11 +7,12 @@ import pxr.Sdf
 import pxr.Usd
 
 from amt.dtp.iss.logging import _logger, Logger
+from amt.dtp.iss.packaging.scripts import BehaviorModel
 
 T = TypeVar("T", bound=BaseModel)
 
-# Prim custom data key holding a behavior script's config (JSON).
-CONFIG_CUSTOM_DATA_KEY = "amt:dtp:behavior:config"
+# Prim custom data key holding a behavior script's config (JSON); the lib's BehaviorModel owns the keys.
+CONFIG_CUSTOM_DATA_KEY = BehaviorModel.config_custom_data_key
 
 
 class BehaviorScript(omni.behavior.scripting.core.BehaviorScript, Generic[T]):

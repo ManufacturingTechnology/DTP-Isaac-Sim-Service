@@ -56,7 +56,7 @@ In addition to the geometry of the workpiece, material properties are also defin
 ??? "Material Properties"
 
     ```python title="amt.dtp.iss.models"
-    --8<-- "iss/src/amt/dtp/iss/models/__init__.py:MaterialProperties"
+    --8<-- "iss/src/amt/dtp/iss/models/workpiece.py:MaterialProperties"
     ```
 
 ## Workpiece
@@ -154,10 +154,10 @@ The following example demonstrates how to spawn various workpieces via API.
 ```python
 #! pip install amt-dtp-iss
 import time
-from amt.dtp.iss.clients.service import *
+from amt.dtp.iss.client.management import *
 from amt.dtp.iss.geometry import FaceGenerator, PointGenerator
 
-client = ApiClient("http://127.0.0.1:8012/")
+client = ManagementClient("http://127.0.0.1:8012/")
 client.environment_clear()
 client.environment_upload("cup.zip")
 client.environment_open("cup")

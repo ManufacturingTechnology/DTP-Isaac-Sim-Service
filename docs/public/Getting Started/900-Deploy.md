@@ -214,7 +214,7 @@ interact with it using the following REST APIs:
 | Name | Docs | Description |
 |---|---|---|
 | Isaac Sim | [http://localhost:8011/docs](http://localhost:8011/docs) | An API provided natively by Isaac Sim. |
-| [Isaac Sim Extension (ISE)](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/ise) | [http://localhost:8012/api/docs](http://localhost:8012/api/docs) | An API for remotely interacting with AMT DTP Testbeds. |
+| [Management API](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/ise) | [http://localhost:8012/api/docs](http://localhost:8012/api/docs) | The extension's management plane: the application and the extension (versions, configuration), the timeline, environments, assets and workpieces. What an external system (an orchestrator, a script, a person) uses to set up and drive a simulation session; machine control is the [control APIs](../Asset Development/050-Segments-and-Control-APIs.md). Python client: `ManagementClient` ([APIs](030-APIs.md)). |
 | [Isaac Sim Co-Processor (ISCP)](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/iscp) | [http://localhost:8013/api/docs](http://localhost:8013/api/docs) | Used by the [ISE](https://github.com/ManufacturingTechnology/DTP-Isaac-Sim-Service/tree/main/ise) to extend Isaac Sim capabilities. |
 | [Kinematics Service](030-APIs.md#kinematics-service) | [http://localhost:8014/api/docs](http://localhost:8014/api/docs) | Robot kinematics without a scene (see [APIs](030-APIs.md)). |
 
@@ -230,15 +230,15 @@ venv/bin/pip install amt-dtp-iss*.whl
 
 ```python
 #! pip install amt-dtp-iss
-from amt.dtp.iss.clients.service import ApiClient
+from amt.dtp.iss.client.management import ManagementClient
 
-client = ApiClient("http://127.0.0.1:8012/")
+client = ManagementClient("http://127.0.0.1:8012/")
 client.application_ping()
 ```
 
 ```python
 #! pip install amt-dtp-iss
-from amt.dtp.iss.clients.coprocessor import CoProcessorClient
+from amt.dtp.iss.client.coprocessor import CoProcessorClient
 
 client = CoProcessorClient("http://127.0.0.1:8013/")
 client.application_ping()

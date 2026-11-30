@@ -116,12 +116,12 @@ folders (`lib/` → `iss/`, `coprocessor/` → `iscp/`, `extension/` → `ise/`)
 copied subtree, renamed its package to `amt.dtp.iss` (organized by domain) and moved the version into package metadata.
 
 - `iss/` is the lib, `amt-dtp-iss`, import package `amt.dtp.iss`: pure Python, no Isaac Sim dependency, testable
-  anywhere. Modules by domain: `models` (+ `models.editing`), `control` (unchanged layout: `host`, `component`,
-  `codegen`, `core`, `segment`, `robot`, `motion`, `transducer.models`), `clients` (`service`, `coprocessor`),
+  anywhere. Modules by domain: `models` (`configuration`, `workpiece`, `geometry`, re-exported by the package; the private `_editing`), `control` (unchanged layout: `host`, `component`,
+  `codegen`, `core`, `segment`, `robot`, `motion`, `transducer.models`), `client` (`management`, `coprocessor`),
   `packaging` (`environment`, `validation`, `cleanup`, `asset`), `geometry`, `devices`, `logging`. The old
-  `amt.dtp.ise.lib.*` names map onto them as pure moves: `apiclient` → `clients.service`, `coprocessorclient` →
-  `clients.coprocessor`, `environment` / `validation` / `asset` → `packaging.*`, `package_cleanup` →
-  `packaging.cleanup`, `model_editing` → `models.editing`; everything else kept its name under `amt.dtp.iss`.
+  `amt.dtp.ise.lib.*` names map onto them as pure moves: `apiclient` → `client.management`, `coprocessorclient` →
+  `client.coprocessor`, `environment` / `validation` / `asset` → `packaging.*`, `package_cleanup` →
+  `packaging.cleanup`, `model_editing` → `models._editing`; everything else kept its name under `amt.dtp.iss`.
   Every consumer (the extension, the coprocessor, tests, generated clients, behavior scripts) imports it absolutely
   (`from amt.dtp.iss.control.segment.server import SegmentApi`).
 - **`amt` and `amt.dtp` are PEP 420 namespace packages:** neither the lib nor the coprocessor ships `amt/__init__.py`
@@ -154,7 +154,7 @@ copied subtree, renamed its package to `amt.dtp.iss` (organized by domain) and m
   `make -C iscp test` needs a prior root `make`); the extension's build copies the lib wheel next to the coprocessor
   wheel, and `install.sh` / `install.bat` install the coprocessor wheel with `--find-links .`, which resolves the pin
   from the wheel beside it. `iscp/tests/test_boundary.py` enforces C5 (ADR-0032): the coprocessor imports from the lib
-  only `geometry`, `models`, `clients` and `logging`, and nothing from Isaac Sim.
+  only `geometry`, `models`, `client` and `logging`, and nothing from Isaac Sim.
 - **Old clones:** the former lib copies and links (`iscp/src/amt/dtp/iscp/lib`, `ise/exts/amt.dtp.ise/amt/dtp/ise/lib`)
   are removed by `make clean` / `clean.bat` (transitional lines, drop once no clone has them). The per-OS venvs moved
   with their folders but record absolute paths (`pyvenv.cfg`, script shebangs), so after the rename they are broken:
@@ -182,7 +182,7 @@ copied subtree, renamed its package to `amt.dtp.iss` (organized by domain) and m
     interpreter: <kit/python/python.exe> -I -S <site>/launch.py --port 8013", then "Coprocessor version 0.1.0a4
     (matches the extension)" 5.1 s later (the 5 × 1 s wait in `start()` plus the request), inside the 10 s budget of
     spec §14 check 6. Probed before that outside Kit with the same interpreter from the built zip; the Linux and
-    aarch64 bundles are still built, never run (the user's machines).
+    aarch64 bundles are still built, not yet run on Linux or aarch64 hardware.
   - **The first-start install** (the unbundled zip, or a platform zip whose bundle folder was deleted; ADR-0030, now
     the fallback): the coprocessor and lib wheels plus `install.bat` / `install.sh` / `run.*` (copied from
     `iscp/install/`, in every zip): runs the `amt-dtp-iscp` console script (`venv-windows/Scripts/amt-dtp-iscp.exe` or
@@ -200,7 +200,7 @@ copied subtree, renamed its package to `amt.dtp.iss` (organized by domain) and m
     (CI) would unpack it 0644 and `subprocess.run([installer_path])` would fail with `EACCES`. The installer is now
     run as `bash install.sh no_pause` on Linux (Windows keeps `install.bat no_pause`, which `CreateProcess` hands to
     `cmd`), so the mode bit cannot matter; setting it in git (`git update-index --chmod=+x iscp/install/*.sh`) is
-    the user's call. (2) The installer was run with Kit's full environment and no `cwd`; it now gets the same
+    an open maintainer decision. (2) The installer was run with Kit's full environment and no `cwd`; it now gets the same
     scrubbed environment as the coprocessor (`_child_environment()`: `LD_LIBRARY_PATH`, `PYTHONHOME`, `PYTHONPATH`,
     `PYTHONEXECUTABLE`, `LD_PRELOAD` removed; `PATH` kept) and its own folder as `cwd` (both scripts `cd` there
     anyway), and the command is logged. (3) `install.sh` uses `python3` **from `PATH`** (the system Python, never
@@ -244,14 +244,14 @@ and otherwise `config/extension.toml` / `config/isaac-sim.toml` next to the exte
 (`carb.tokens` since phase 5, and `psutil`, an Isaac-bundled package the lib doesn't depend on) launches the
 coprocessor from the folder beside the extension; `robot/kinematics.py` wraps cuMotion (`isaacsim.robot_motion`),
 and `robot/endeffector.py`, `robot/planning.py`, `service/kinematics.py` build on it. The three package markers
-(`__init__.py`, `robot/__init__.py`, `ui/__init__.py`) and `service/api.py` import Isaac modules indirectly. That
+(`__init__.py`, `robot/__init__.py`, `ui/__init__.py`) and `service/management.py` import Isaac modules indirectly. That
 leaves three pure-Python modules, none of which moved:
 
 | Module | What it is | Verdict | Why it stays |
 |---|---|---|---|
 | `service/core.py` | `Service`, the abstract start/stop interface of the extension's services (`service_initialize(ext_id)`, `service_start`, `service_stop`), called by `AmtDtpExtension.on_startup` / `on_shutdown` on Kit's loop | stays (borderline) | the extension's lifecycle frame: keyed by the Kit extension id, every implementation (10 services) is Isaac-bound, no consumer outside the extension, and no lib domain fits it (spec L2). Moving it would publish an extension-only abstraction in the lib's API; cheap to overrule (11 import lines, no testbeds) |
-| `iiot/mtconnect.py` | `MtConnectClient`, `MtConnectClientConfiguration`: the MTConnect adapter (stdlib HTTP + XML, pydantic, the lib's transducer models and logging; its own `mtconnect-client` thread, nothing on Kit's loop) | stays for now; a lib candidate | E1 says lib. Left in place because the testbeds' behavior scripts import it as `amt.dtp.ise.iiot.mtconnect` (2 scripts), and the lib has no domain for it yet (L2 lists none for IIoT adapters): a domain name and the testbeds update are the user's call |
-| `iiot/core.py` | `Channel` / `ChannelCollection`, `MqttChannel`, `MqttGateway`, `MqttConfig`: the MQTT adapter on `paho.mqtt.client` | stays for now; a lib candidate | E1 says lib, but `paho-mqtt` is a `pip_prebundle` package of the extension (`config/requirements.txt`), not a lib dependency: moving it needs a dependency decision (a hard dependency or an `mqtt` extra; AGENTS.md "ask first"), the same domain decision, and the testbeds' 8 scripts import it as `amt.dtp.ise.iiot.core` |
+| `iiot/mtconnect.py` | `MtConnectClient`, `MtConnectClientConfiguration`: the MTConnect adapter (stdlib HTTP + XML, pydantic, the lib's transducer models and logging; its own `mtconnect-client` thread, nothing on Kit's loop) | stayed for now; **moved 2026-11-10** (below) | E1 says lib. Left in place because the testbeds' behavior scripts import it as `amt.dtp.ise.iiot.mtconnect` (2 scripts), and the lib has no domain for it yet (L2 lists none for IIoT adapters): a domain name and the testbeds update are the user's call |
+| `iiot/core.py` | `Channel` / `ChannelCollection`, `MqttChannel`, `MqttGateway`, `MqttConfig`: the MQTT adapter on `paho.mqtt.client` | stayed for now; **moved 2026-11-10** (below) | E1 says lib, but `paho-mqtt` is a `pip_prebundle` package of the extension (`config/requirements.txt`), not a lib dependency: moving it needs a dependency decision (a hard dependency or an `mqtt` extra; AGENTS.md "ask first"), the same domain decision, and the testbeds' 8 scripts import it as `amt.dtp.ise.iiot.core` |
 
 Neither IIoT module is imported anywhere in this repository (extension, lib, coprocessor, docs): their only consumers
 are behavior scripts in the testbeds repository. When they move, the move is pure (contents unchanged, two import
@@ -262,8 +262,86 @@ lines in the testbeds per module) plus an import test under `iss/tests/`.
 accepted optional ones, `control/transducer/models/pose.py` (`Gf` for `Quaternion`) and `packaging/validation.py`
 (`load_pxr`); nothing in the lib must run on Kit's loop (`ApiHost` captures whichever loop calls `start()`). No
 `ApiHost` subclass moved, so `threading-model.md` is unchanged. The full per-module table (46 rows, with each
-module's Isaac imports, extension and lib imports and testbeds consumers) is in the user's local build plan
+module's Isaac imports, extension and lib imports and testbeds consumers) is in the local build plan
 (Scratch); the spec's E2 carries the as-built summary.
+
+### The refactor of 2026-11-10 (plan 10, phases A–C; ADR-0048)
+
+The Isaac-free code moved to the lib, where it is tested; the services (`service/*`, including `service/core.py`)
+stay in the extension. The plan is the local plan 10 (Scratch); nothing in the testbeds repository is changed yet
+(its phase D). What moved, each with its tests under
+`iss/tests/` (V: the lib suite, 424 passed, 8 skipped; the offline extension harness, 25 of 25, both 2026-11-10):
+
+- **Pure moves (A):** `iiot/mtconnect.py` -> `amt.dtp.iss.iiot.mtconnect`, as it was; `iiot/core.py` ->
+  `amt.dtp.iss.iiot.mqtt`, with three bugs fixed on the way (`ChannelCollection.get` and `.remove` raised on every
+  call, `MqttGateway.is_connected` returned a bound method) and the connect callback on paho 2.x's version-2 API
+  (the 1.x signature warns as deprecated, V). `paho-mqtt>=2.1,<3` is a dependency of the lib (EPL-2.0 OR
+  BSD-3-Clause, `check-licenses.py` OK, 2026-11-10); the extension keeps shipping it in `pip_prebundle`, so the
+  record's `[bundled]` is unchanged (`test_isaac_record.py` derives the set). The extension has no `iiot/` and no
+  re-export: the testbeds' behavior scripts change `amt.dtp.ise.iiot.core` -> `amt.dtp.iss.iiot.mqtt` and
+  `amt.dtp.ise.iiot.mtconnect` -> `amt.dtp.iss.iiot.mtconnect` in D. The import-linter contract forbids the
+  coprocessor the new domains (`iiot`, `coprocessor`); `iscp/tests/test_boundary.py`'s allow-list already did.
+- **The launcher (B):** `CoProcessorApplication`'s launch paths and supervision -> `amt.dtp.iss.coprocessor._launcher`
+  `CoProcessorLauncher(application_folder, platform, interpreter, terminate_port=None, startup_wait=5.0)`: the
+  folder, the record platform name (it selects the venv layout and the bundle folder, so the Linux layout is tested
+  on Windows), a callable for the host's interpreter (called only when a bundle is present) and an optional
+  port-terminator are injected. The extension's `coprocessor/app.py` is the subclass `CoProcessorApplication()`
+  that supplies the folder beside the extension, `running_platform()`, `isaac_interpreter()` (`carb.tokens`) and,
+  on Windows only, `terminate_by_port` on `psutil` (so `psutil` is still not a lib dependency, Q6). The lib tests
+  run the three launch paths and the installer on fake folder layouts, the scrubbed environment, and the supervision
+  on a fake `Popen` (an early exit raises with the process's stderr; a process ignoring `terminate` is killed).
+- **Script loading (C):** `BehaviorModel` -> `amt.dtp.iss.packaging.scripts`, `ModuleLoader` -> the private `amt.dtp.iss.packaging._loader` (split 2026-11-10, ADR-0049). `ModuleLoader.load`
+  takes the path alone (its other two arguments were unused), `get_modified_modules` returns paths (`[]` when
+  none), a module that fails to execute is unregistered again, `package_name` / `module_name` moved there from
+  `BehaviorScriptLoader`; the USD keys (`amt:dtp:behavior:data`, `amt:dtp:behavior:config`) are `BehaviorModel`'s
+  class attributes, and `scripting.CONFIG_CUSTOM_DATA_KEY` reads the latter. Tests: a standalone script, relative
+  imports across the package hierarchy (the testbeds' `assets/mill` -> `assets/_global` case), same-named scripts
+  in two folders, reload after an edit (a helper module's edit included), a stale `.pyc`, a `SyntaxError`, a
+  script that raises.
+- **The transducer interfaces and the declarative layer (C):** -> `amt.dtp.iss.control.transducer.declarations`:
+  `TransducerBase` (name, `model_prefix` with the abstract `default_model_prefix`, the dynamic models, the optional
+  configuration), `SensorBase` / `ActuatorBase` (the abstract read/write members), `transducer()` / `ref()` /
+  `asset()` and their records (`TransducerDeclaration`, `TransducerRef`, `AssetPath`, public now), and
+  `DeclarativeComponentBase(AutomationComponentBase)` (`__init_subclass__` collects the declarations and the
+  `name` / `description` / `version` class attributes and docstring; `declarations()`, `declaring_file()`,
+  `declared_transducer_types()` returning the classes and the problems, `declared_arguments()` resolving refs and
+  assets). The extension's `transducer/core.py` keeps `_resolve_prim`, `Transducer(TransducerBase)` with the prim,
+  `Sensor(Transducer, SensorBase[T])`, `Actuator(Transducer, ActuatorBase[T])` (every transducer subclass is
+  unchanged) and `AutomationComponent(DeclarativeComponentBase)`, which resolves the prim paths and constructs the
+  transducers; it re-exports `transducer`, `ref`, `asset`, so behavior scripts keep importing them from there.
+
+**Stays, by the user's decision (2026-11-10):** the services (`service/*`, `service/core.py` included), to be
+looked at after the review. Stays by the audit: `management/routers.py`, `profiling.py`, `isaac_record.py`, `robot/*`,
+the UI, the entities, the prim-reading transducers, `coprocessor/client.py` (USD-bound), the workpiece converters
+(scipy: a coprocessor question, not a lib one; plan 10 §5). Marginal and not moved: `WorkpieceCache`.
+
+**The offline extension harness** (`working/harnesses/extension_harness.py`, local) was updated for the layout
+(`ise/`, `amt.dtp.iss.*`, the lib's `iiot.mtconnect`, and its `amt` / `amt.dtp` namespace stubs now span the lib's
+`iss/src`) and passes on Isaac's interpreter; how to run it is under "Tests" below.
+- **The user's review (2026-11-10, after phases A–C):** `clients` -> `client`; the main API is the Management API
+  (`client.management` / `ManagementClient`, the extension's `management/` / `ManagementApi` /
+  `ManagementService`, the Tier 3 check `api-management`; ADR-0048 amended); `models/__init__.py` split into
+  `configuration`, `workpiece` and `geometry` with the package re-exporting them (the docs' snippet includes point
+  at the new files); the private-module convention (ADR-0049): `models._editing`, `packaging._loader`
+  (`ModuleLoader`, split out of `scripts`, which keeps `BehaviorModel`), `coprocessor._launcher`; the
+  coprocessor's boundary test and the import-linter contract forbid the private modules. Verified: the lib
+  suite in the dev venv, the boundary test, both contracts, the strict developer docs build.
+- **The IIoT transports (2026-11-10, ADR-0050; spec `transducers-and-transports.md` §4.5):** `control/segment/` (the servers)
+  (`base`, `mqtt`, `kafka`, `modbus`, `registers`) with `tests/control/test_segment_servers.py` (fakes) and
+  `test_segment_modbus.py` (pymodbus's own client against the in-process server on a free port). The `kafka` and
+  `modbus` extras (`kafka-python` 3.0, `pymodbus` 3.16: pure Python, no dependencies, licenses checked with the
+  script) are installed by `dev.bat` / `make dev` and by the test venvs (`test.bat` / `make test`), so the Modbus
+  tests run rather than skip. The MQTT adapter (`iiot.mqtt`) was cleaned up the same day: `publish` (was
+  `publish_synchronous`; the testbeds repository's scripts call `publish` since 2026-11-12), subscriptions to the
+  input channels' topics only, a QoS,
+  dict and pydantic-model payloads, `KeyError` / `ValueError` from the collection, disconnect before the loop stops.
+- **The ROS 2 shim (2026-11-10, ADR-0051):** actuator owners in the component base and the engine (early and late
+  checks, HTTP 409, `CommandRejected`), the private `control/_ros2.py` plan (names, topic map, the generated
+  ros2_control parameter file) with `tests/control/test_ros2_plan.py` and `test_actuator_owners.py`, and the
+  extension's `ros2.py` (`Ros2Bridge`), written against Isaac Sim 6.2's `isaacsim.ros2.bridge` / `.control` and the
+  research repository's live demo but **not run inside Isaac Sim** (another agent held it): its module imports
+  outside Isaac (no Isaac import at module level) and builds its plan on the fake cell; the first Tier 3 run with
+  ROS 2 Jazzy over Zenoh is pending.
 
 ## Development setup (`make dev` / `dev.bat`)
 
@@ -320,8 +398,8 @@ Phase 6 of the build spec (`Specs/repository-and-build.md` §9 D1–D4; ADR-0041
   workspace or folder level" ([VS Code: Python environments](https://code.visualstudio.com/docs/python/environments));
   the legacy `python.venvFolders` is `machine`-scoped (V, the manifest) and can't be committed. Both files therefore
   carry `"python-envs.workspaceSearchPaths": ["venv-linux", "venv-windows"]` (folder names, no interpreter pinned;
-  `iscp` keeps its `defaultInterpreterPath`). ❓ Whether the venvs then show up in the interpreter picker is for the
-  user's VS Code (the extension `ms-python.vscode-python-envs` 1.40.0 is installed on the user's machine, V).
+  `iscp` keeps its `defaultInterpreterPath`). ❓ Whether the venvs then show up in the interpreter picker is to be
+  checked in VS Code (the extension `ms-python.vscode-python-envs` 1.40.0 is installed on the machine checked, V).
 - `ise/.vscode/launch.json` (attach to Isaac's debugger on port 3000) and `iscp/.vscode/launch.json` are unchanged:
   neither names a path that moved.
 
@@ -414,20 +492,19 @@ Phase 4 of the build spec (`Specs/repository-and-build.md` §6 I1–I5, §5.4, �
   `running_isaac_version()` returned `6.2.0` through `isaacsim.core.version` (the Tier 3 check `record-isaac`).
 - **Not done in phase 4:** the offline harnesses stay out of the suite, in `working/harnesses/` (local, gitignored;
   moved there from the docs playground on 2026-11-09; they need cuMotion or Isaac stubs,
-  not Tier 2 material); `[platforms]` stays all `untested` until the user records runs; no `ise/tests/` folder.
+  not Tier 2 material); no `ise/tests/` folder. (The record's tested status was removed on 2026-11-09, ADR-0047.)
 
 ## Tests
 
 The one-page view of every kind of check (tiers, `make check`, the quality tools, CI, what is by hand and what is
-planned) is the user docs' *Build and Release* › "What is checked, and where" (added 2026-11-09, when the user asked
-whether this was documented). **The test policy (ADR-0047, 2026-11-09):** Tier 3 is a best effort asked of the
+planned) is the user docs' *Build and Release* › "What is checked, and where" (added 2026-11-09). **The test policy (ADR-0047, 2026-11-09):** Tier 3 is a best effort asked of the
 contributor (from the checkout before a PR into `main`, on the platforms they have, stated in the PR, which the PR
 template asks for; from the zips before a release, stated in the notes), never a gate, never a CI job, never run by
 an agent unasked (an agent whose change touches `ise/` asks the user to run it before committing). Agents test what
 they touch while working (the dev venv, one file or `-k`) and run the subproject's suite, or `make test` across
-subprojects, as the final pass. `ise/` has no suite: its Isaac-free modules (14 of 45 on 2026-11-09) and the
-stub-based checks of the offline harnesses could become one, deferred until the lib/extension refactor moves the
-Isaac-free code into the lib (then "a module moves with its tests"). As built:
+subprojects, as the final pass. `ise/` has no suite: the Isaac-free code moved to the lib with its tests on
+2026-11-10 ("The refactor of 2026-11-10" above); the stub-based checks of the offline harnesses are the seed of an
+`ise/tests/` suite for what stays, still deferred. As built:
 
 - **Lib suite:**
   - `iss/test.bat` (Windows, venv `venv-windows-test`) or `make -C iss test` (Linux, `venv-linux-test`) builds the
@@ -446,9 +523,10 @@ Isaac-free code into the lib (then "a module moves with its tests"). As built:
 - **Extension and demo harnesses** (`working/harnesses/`, see its README for arguments):
   - `extension_harness.py` exercises AutomationComponent, transducers, MTConnect resolution, and the
     segment API (halt, configuration) against a real in-memory USD stage, with
-    `omni`/`isaacsim`/PhysX stubbed. Run it with Isaac's raw interpreter and `PYTHONPATH` = `iss/src`,
-    `pip_prebundle`, and `omni.pip.cloud/pip_prebundle`; arguments: the repo root and
-    `ise/isaac-sim/extscache/omni.usd.libs-*`.
+    `omni`/`isaacsim`/PhysX stubbed. Run it with Isaac's raw interpreter (`ise/isaac-sim/kit/python/python.exe`)
+    and `PYTHONPATH` = `iss/src`, `ise/isaac-sim/extscache/omni.kit.pip_archive-*/pip_prebundle` (pydantic, numpy,
+    fastapi, uvicorn) and `ise/isaac-sim/exts/omni.pip.cloud/pip_prebundle` (requests); arguments: the repo root and
+    `ise/isaac-sim/extscache/omni.usd.libs-*`, both absolute (V, 2026-11-10: 25 of 25 on Isaac Sim 6.2.0).
     An optional third argument, a folder with `AMT MR-A1.usda/.urdf/.xrdf` (the alpha testbeds
     repo's `Assets/AMT MR-A1`), adds two checks with **real cuMotion**: the refactored
     `ManipulatorRobotCuMotionActuator` and a `RobotApi` on a real `AutomationComponent`.
@@ -462,7 +540,7 @@ Isaac-free code into the lib (then "a module moves with its tests"). As built:
     call `os.add_dll_directory` need **absolute** paths for `<repo>` and `<usd_libs>` (WinError 87 otherwise).
   - `upper_layer_harness.py <repo> <usd_libs> <mr_a1 asset dir>` checks the planner and end-effector stack offline
     (the cuMotion planner, `stage_obstacles` on an in-memory stage, blending/CIRC on a real robot, end-effector combinations with
-    USD-Site validation, the ISE `ApiController` on `ApiHost`). Isaac's raw interpreter and `-I`; absolute paths.
+    USD-Site validation, the `ManagementApi` on `ApiHost`). Isaac's raw interpreter and `-I`; absolute paths.
   - `demo_harness.py` runs the alpha-testbed demo assets with their real USD files and runs their client
     examples (arguments: also the testbeds repo root, or a scratch copy of it, and a client Python). The
     MR-A1 demo uses real cuMotion (the harness adds its paths).
@@ -473,6 +551,64 @@ Isaac-free code into the lib (then "a module moves with its tests"). As built:
   version route answers), the namespace and version tests, the C5 boundary test and the record test.
   The test venvs (`venv-linux-test/`) are kept between runs: each run updates their dependencies and force-reinstalls the
   freshly built wheel (same version number, new contents). CI starts from a fresh checkout every time.
+- **Before a Tier 3 run from the checkout, check the lib link** (found 2026-11-11): a build (`make`, `build.bat`)
+  installs the lib wheel into `pip_prebundle`, replacing the development junction with a copy of the lib as it was
+  when the wheel was built; a later run from `ise/exts` then loads that stale copy and the extension fails to start
+  with `No module named 'amt.dtp.iss.<a module added since>'` (the Tier 3 summary reports `extension` FAIL and the
+  traceback is in `kit.log`). When `pip_prebundle/amt/dtp/iss` is not a junction (`dir /AL`, or `ls -l`) or lacks the
+  lib's current modules, re-run `ise\dev.bat` / `make -C ise dev` first; it removes the copy and recreates the link.
+  The driver also refuses to start on a leftover `ise/build/isaac-test/` (`FileExistsError`): remove the folder.
+- **The coprocessor starts in the background** (ADR-0053, 2026-11-30). As built:
+  - **Lib, `coprocessor/_launcher.py`:** `start_background(port)` returns at once; a worker thread (`AMT DTP
+    coprocessor start`) runs the first-start install when `install_needed()` (state `installing`, at most
+    `install_timeout` = 900 s), launches the process (`starting`) and asks its version route every `poll_interval`
+    until it answers (`ready`; `reported_version`, `ready_after_s` from the launch of the process) or the process
+    exits, `ready_timeout` (180 s) passes, or the install fails (`failed`, `error`; the process is terminated).
+    `state`, `status()` (one snapshot), `add_state_listener(fn)` (called on the thread that made the change),
+    `wait_ready(timeout=60)` (returns the version, or raises `CoProcessorNotReady` with `.state` and `.error`),
+    `stop()` (also cancels a start; a running install is not interrupted, its worker launches nothing afterwards).
+    The blocking `start()` is kept (launch, then the `startup_wait` watch for an early exit; state `starting`
+    until `wait_ready` sees the answer). The process's output is relayed to the log only once it is ready, so an
+    early exit is reported with its stderr. Tests: `tests/coprocessor/test_launcher_background.py`.
+  - **Extension:** `service/coprocessor.py` starts it in the background and never waits; its listener logs each
+    change (`Installing the coprocessor …`, the launcher's `Coprocessor ready N s after its launch …`, `Coprocessor
+    version … (matches the extension)`, `The coprocessor failed to start: …`); a Kit update subscription shows the
+    change on the main thread and ends once the start has settled. `ui/coprocessor_status.py` is the display: a
+    notification through Kit's `omni.kit.notification_manager` (imported when used; no declared dependency, and
+    nothing is shown when it or the UI is absent), and an `omni.ui` window for a failure.
+    `coprocessor/app.py`: `ready_client()` / `ready_client_async()` give the lib's client once the coprocessor can
+    take a request (the cosimulators, the debug panel and the Management API's workpiece routes use them; the
+    routes answer 503 with the reason). `service.restart()` stops and starts it again. With `autostart_coprocessor`
+    off, the service logs a warning and, once `is_app_ready()`, shows a 5 s warning notification (a notification
+    that hides by itself is held until the application is ready: the extension starts while Isaac Sim is still
+    loading); the state is then `disabled`. `stop()` on the launcher waits for the worker of a background start,
+    so a start cancelled before its launch cannot launch afterwards (found on Linux, 2026-11-30). The Management
+    API serves
+    `GET /api/extension/coprocessor` (`CoProcessorStatus`; `ManagementClient.extension_coprocessor()`).
+  - **Measured 2026-11-30, Windows, the `windows-x86_64` zip:** the first start of a freshly unpacked bundle takes
+    about 12 s on its own (probe: the bundle unzipped to a new folder, `launch.py` started with Isaac Sim's
+    `python.exe -I -S`, time to the first answer: 12.0 s; 1.2 s on the second start; 3.5 s when only the bytecode
+    is missing). The cost is the first read of about 4,900 new files plus compiling about 1,100 modules; ❓ how much
+    of it is the antivirus scan was not measured.
+  - **Why the zips ship no bytecode** (the user, 2026-11-30): a `.pyc` is valid for one CPython minor version only
+    (its header's magic number; [PEP 3147](https://peps.python.org/pep-3147/)), so shipped bytecode would tie each
+    zip to the exact Python of one Isaac Sim release and silently stop helping on another, for about 2 of the 12
+    seconds and a larger download. The build keeps excluding `__pycache__` and installing with `--no-compile`.
+  - **Tier 3** judges `coprocessor-launch` (the first start: 30 s from a bundle, 180 s from the development venv,
+    900 s for the first-start install) and `coprocessor-restart` (a second start through `service.restart()`: 10 s
+    from a bundle, 30 s otherwise) from the launcher's `ready_after_s`, and `api-coprocessor-state` (the Management
+    API reports `ready`). The driver's log-derived `coprocessor-launch` remains as the fallback when the check
+    script wrote none.
+  - **Not built:** the common error channel through the Management API (draft in the local scratch docs; the
+    places that would report to it carry `NOTE (error channel, planned)`); interrupting a running install on
+    stop; a progress bar (the installer reports no progress to read).
+- **When a lib change alters what a module exports, run the coprocessor suite too** (found 2026-11-12): the
+  coprocessor star-imports `amt.dtp.iss.client.coprocessor` (and, through it, `amt.dtp.iss.models`), so names it never
+  imported itself (`Tuple`, `Type`, `os`, …) used to arrive through those stars; removing or narrowing an import in the
+  lib then breaks the coprocessor at import time, which only Tier 3 or `make -C iscp test` (`test_hello` imports the
+  application) shows: the Tier 3 summary reports `coprocessor-launch` FAIL with the `NameError` in `kit.log`. Give the
+  coprocessor's modules explicit imports when you touch them, and run `make -C iscp test` after any change to the lib's
+  `models` or `client` packages.
 - **Tier 3, `make isaac-test` / `ise\isaac-test.bat`** (phase 8 of the build spec, 2026-11-03; spec §11, §13, §14 check 6,
   §6 I4; ADR-0042). Two stdlib scripts in `.github/scripts/`: `isaac-test.py`, the driver (`python3` from the root
   makefile; `ise\isaac-test.bat` runs it with Isaac's own `python.exe -I`, like `ise\isaac-record.bat`), and
@@ -501,13 +637,18 @@ Isaac-free code into the lib (then "a module moves with its tests"). As built:
     `get_amt_dtp_extension_instance()`, its path equals the folder under test), `lib` (`amt.dtp.iss.__file__` under
     `pip_prebundle/`; `__version__` equals the extension's, SKIP when the lib is the dev link), `record-isaac`,
     `record-python`, `record-usd` (I4, through the extension's own `isaac_record` readers and `Usd.GetVersion()`),
-    `platform` (listed; the status reported, never failed), `api-isaac` (8011 `/docs`), `api-ise` (8012
+    `platform` (listed; the status reported, never failed), `api-isaac` (8011 `/docs`), `api-management` (8012
     `/api/extension/version` = the extension's), `api-coprocessor` (8013 `/api/application/version` = the
-    extension's; deadline 180 s), `api-kinematics` (8014 `/api/docs`). Results go to `result.json`, then
+    extension's; deadline 180 s; SKIP when it answers `0.0.0`, the version an editable install made without the
+    build's `VERSION` file carries, which is the development venv's case (found 2026-11-12, the lib's dev-link
+    SKIP's twin); the driver turns that SKIP into a FAIL when Kit's log says the launch path was the bundle or
+    the first-start install), `api-kinematics` (8014 `/api/docs`), and the coprocessor's start (`coprocessor-launch`,
+    `coprocessor-restart`, `api-coprocessor-state`: "The coprocessor starts in the background" above). Results go to
+    `result.json`, then
     `omni.kit.app.get_app().post_quit(code)`; **the code becomes Kit's exit code** (V: exit 1 on the failed run).
     The driver adds `coprocessor-launch` from Kit's log: the extension's "Starting the coprocessor from the …" line
     names the path (dev venv / bundle / first-start install) and its `[N ms]` stamp the launch time; the answer time
-    is the extension's own "Coprocessor version … (matches the extension)" line or the check script's marker
+    is the extension's own "Coprocessor version …" line (matches or differs) or the check script's marker
     (`[isaac-test] coprocessor answered … at N s after app start`, from `get_time_since_start_s()`; the two clocks
     are both "since app start" ❓ assumed equal within a frame); the budget is 10 s for the bundle, 180 s otherwise.
     `--exec` scripts run after the app is ready and the enabled extensions have started (V: the extension had
@@ -517,10 +658,10 @@ Isaac-free code into the lib (then "a module moves with its tests"). As built:
     full app ready at 56 s (a warm shader cache; the extension started in 7.7 s, at 12–19 s); 10 of 11 checks PASS:
     the extension, Isaac 6.2.0 / Python 3.12.14 / USD (0, 25, 11) all equal to the record, `windows-x86_64`
     reported `untested` with the one expected warning, all four APIs answering at 57 s, the coprocessor from
-    `site-windows-x86_64` on Isaac's interpreter answering 5.1 s after launch with `0.1.0a4`, and the ISE API
+    `site-windows-x86_64` on Isaac's interpreter answering 5.1 s after launch with `0.1.0a4`, and the Management API
     reporting `0.1.0-alpha.4`. **FAIL: `lib`**, the `__version__` finding above ("The lib in the extension"); the
     platform therefore stays `untested` until that is fixed and a run is green. Kit's log: 25 k lines, 4.7 MB.
-  - **Not covered:** rendering and the UI (manual); the Linux and aarch64 bundles (the user's machines; the Linux
+  - **Not covered:** rendering and the UI (manual); the Linux and aarch64 bundles (not yet run on that hardware; the Linux
     launcher path `kit/kit` and `isaac-sim.sh`'s environment are ❓ untried); `--exec` with a checkout path that
     contains spaces (❓ how Kit splits the `--exec` string); a run from WSL against the Windows install (not
     supported by design: `ise\isaac-test.bat` there).
@@ -566,8 +707,8 @@ only orchestrator; phase 3 (same day) made the lib an artifact the others consum
 
 - **Targets:** `make` = `make build` then `make check`; `make build` builds `lib-wheel` → `coprocessor-wheel` →
   `docs-zip` → `extension-zip` (declared dependencies, so `make -j4 build` works); `make check` = `license-check` +
-  `notices-check` + `content-check` + `docs-check` + `vscode-check` (+ the quality tools in `QUALITY_ENFORCE`, none
-  by default); `make quality` / `make quality-<tool>`; `make lint`; `make test`; `make clean`; `make distclean`. CI's
+  `notices-check` + `content-check` + `artifact-check` + `docs-check` + `vscode-check` (+ the quality tools in
+  `QUALITY_ENFORCE`, none by default); `make quality` / `make quality-<tool>`; `make lint`; `make test`; `make clean`; `make distclean`. CI's
   `build-linux` (`.github/actions/build-linux/action.yml`, shared with the release workflow) runs `make build`,
   asserts that `dist/` holds exactly the artifact list (one platform zip per platform from `isaac-record.py
   --platforms`, the unbundled zip, the docs zip, one lib wheel, one coprocessor wheel; the version from
@@ -632,6 +773,18 @@ ADR-0038):
   `iss/` and `iscp/` (`[tool.setuptools.dynamic] version`), written from `read-version.sh` and removed with the
   license copies; setuptools normalizes `0.1.0-alpha.4` to `0.1.0a4` in the wheel name and metadata. The `0.0.0`
   stamp-and-reset of `__init__.py` / `__version__.py` is gone; the tree is clean after `make`, success or failure.
+- **Install the build's own wheels by name, never by path** (found 2026-11-30): `pip install <path to a wheel>`
+  writes a `direct_url.json` into the distribution's `.dist-info` with the wheel's absolute path on the build host
+  ([PEP 610](https://peps.python.org/pep-0610/)), and the build of 2026-11-09 shipped that file, with the builder's
+  home folder in it, in every extension zip (the lib in `pip_prebundle`, the coprocessor in each bundle). `ise/makefile`
+  now installs `amt-dtp-iss==<version>` and `amt-dtp-iscp==<version>` with `--no-index --find-links <their dist
+  folders>`, for which pip writes no such file (V: the rebuilt zips have none, and `RECORD` does not list one).
+  `make artifact-check` (`.github/scripts/check-artifacts.py`, part of `make check`) opens every zip and wheel in
+  `dist/`, the wheels inside the zips too, and fails on a `direct_url.json` or on the build host's own locations
+  (the checkout's path, its Windows forms under WSL, a personal home folder). A generic account's home folder (a CI
+  runner's, WSL's default) is not looked for: third-party files name such folders themselves (documentation
+  examples, wheels built on the same kind of runner), so it only produced false alarms. When a new step installs
+  one of our wheels into something that ships, install it by name the same way.
 - **`make check` builds nothing:** `license-check` errors with "run `make build` first" when the wheels are missing
   (`dist/amt_dtp_iss-*.whl`, `iscp/dist/*.whl`); it passes both wheels to one pip call so the coprocessor's pin
   resolves to the lib wheel; `docs-check` runs `make -C docs check` (below).
@@ -743,8 +896,29 @@ only when run without an argument (`no_pause` when called from another script).
 ## Content check
 
 `make` also runs `make content-check`: `.github/scripts/check-content.py` scans every file git would commit for
-confidentiality and export-control markings, NVIDIA copyright notices, `.mdl` files, and the terms of a local
-denylist, and fails on a match. ADR-0026.
+confidentiality and export-control markings, NVIDIA copyright notices, `.mdl` files, the terms of a local
+denylist, secrets and personal information, and fails on a match. ADR-0026, ADR-0052.
+
+- **Secrets:** private key blocks, the token formats of AWS, GitHub, Slack, Google, Stripe, OpenAI and Anthropic,
+  JWTs, a password in a URL, and a literal assigned to a secret-named key (`password`, `api_key`, `token`, ...).
+  Placeholders pass (`<token>`, `${TOKEN}`, `changeme`, `example`, values containing `test`). A matched secret is
+  masked in the report (its first four characters), so a CI log doesn't repeat it.
+- **Transcripts:** in `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/**.md` and the skills, guidance attributed
+  to a person (`the user said`, `per the user`, `live report`) and first-person quotes, outside code spans and fenced
+  blocks, wrapped lines included; reviewed exceptions in `ALLOW_TRANSCRIPT`. The patterns are MTConnectExplorer's
+  (`tests/test_agent_docs.py`), so the three repositories flag the same phrasing.
+- **Machine paths:** any other absolute drive-letter, UNC or WSL `/mnt/<drive>/` path (CellSmith's rule; POSIX system
+  paths pass). Reviewed allowances: `ALLOWED_MACHINE_PATHS` (exact strings: the recommended Isaac Sim install folder,
+  the folder to avoid, and the Environments page's two examples of a disallowed absolute path) and
+  `MACHINE_PATH_EXEMPT` (the three test files that exercise absolute-path handling).
+- **Personal information:** paths into a home folder (`<name>` placeholders pass); email addresses, except the
+  reserved example domains, no-reply addresses and the script's `ORGANIZATION_ADDRESSES`; and, when `CI` is not
+  set, this machine's identity: the OS username, the home folder's name, the hostname, git's `user.name` and
+  `user.email`
+  (whole words; values shorter than four characters and generic ones such as `runner` are skipped).
+  Probed 2026-11-11 with a scratch script: 13 should-flag samples flagged, 14 placeholders and look-alikes
+  (`@property`, `react@18.3.1`, a USD `@path@`, the privacy grep's own regex) passed; the repo passes with and
+  without `CI=1`.
 
 - **Denylist:** `.claude/confidential-terms.txt` (gitignored) and `~/.claude/confidential-terms.txt`; one term per
   line, `#` comments, plain lines match case-insensitively, `re:` lines are regexes. CI has neither file.

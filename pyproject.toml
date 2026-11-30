@@ -32,7 +32,7 @@ skips = []
 # assert is removed by `python -O` and must not guard anything. Add a code here with its reason to turn it off.
 
 # Docstring coverage. The threshold is a PLACEHOLDER to be decided when the tool is enabled (the style draft §2.4
-# leaves docstring policy open: the user's files document ~10 % of public functions, agents' ~36 %); the baseline on
+# leaves docstring policy open: the hand-written files document ~10 % of public functions, the agent-written ~36 %); the baseline on
 # the Code Quality page records today's coverage.
 [tool.interrogate]
 fail-under = 80

@@ -2,7 +2,7 @@ import trimesh
 from typing import List, Optional
 import numpy as np
 
-from amt.dtp.iss.clients.coprocessor import *
+from amt.dtp.iss.client.coprocessor import *
 
 # Trimesh default units are mm
 # Isaac default units are m

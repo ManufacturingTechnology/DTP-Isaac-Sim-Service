@@ -1,14 +1,14 @@
 from typing import Optional
 
-from ..api.core import ApiController
-from ..api.routers import routers
+from ..management.core import ManagementApi
+from ..management.routers import routers
 from .core import Service
 from .subscription import SubscriptionService, SubscriptionSet
 from amt.dtp.iss.logging import _logger
 #from .logging import _logger
 
 
-class ApiService(Service):
+class ManagementService(Service):
     _singleton: Optional[Service] = None
     _singleton_intialized = False
 
@@ -22,20 +22,20 @@ class ApiService(Service):
             return
         self._singleton_intialized = True
 
-        self._api_controller: Optional[ApiController] = None
+        self._api: Optional[ManagementApi] = None
 
     def _service_start(self) -> None:
-        if self._api_controller is not None:
-            raise Exception("_api_controller is not None. Can not start ApiService.")
-        self._api_controller = ApiController()
+        if self._api is not None:
+            raise Exception("_api is not None. Can not start ManagementService.")
+        self._api = ManagementApi()
         for router in routers:
-            self._api_controller.add_router(router)
-        self._api_controller.start()
+            self._api.add_router(router)
+        self._api.start()
 
     def _service_stop(self) -> None:
-        if self._api_controller is not None:
-            self._api_controller.stop()
-            self._api_controller = None
+        if self._api is not None:
+            self._api.stop()
+            self._api = None
 
         self._singleton = None
         self._singleton_intialized = False

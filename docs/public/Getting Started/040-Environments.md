@@ -169,9 +169,9 @@ python -m amt.dtp.iss.packaging.validation environments/cup/
     import time
     from requests.exceptions import HTTPError
     from amt.dtp.iss.packaging.environment import archive
-    from amt.dtp.iss.clients.service import ApiClient
+    from amt.dtp.iss.client.management import ManagementClient
 
-    client = ApiClient("http://localhost:8010")
+    client = ManagementClient("http://localhost:8010")
     try:
         client.extension_ping()
         if client.version != client.extension_version():
@@ -197,7 +197,7 @@ python -m amt.dtp.iss.packaging.validation environments/cup/
         client.environment_close()
         client.environment_clear()
     except HTTPError as e:
-        print(f"Error occured communicating with the ISE API: {e}")
+        print(f"Error occured communicating with the Management API: {e}")
         raise e
     except Exception as e:
         print(f"Error occurred: {e}")

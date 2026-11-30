@@ -1,9 +1,9 @@
 import sys
 import time
 
-from amt.dtp.iss.clients.service import *
+from amt.dtp.iss.client.management import *
 
-client = ApiClient()
+client = ManagementClient()
 
 
 for i in range(50):

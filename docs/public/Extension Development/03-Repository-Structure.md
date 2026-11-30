@@ -9,15 +9,13 @@ interface, a sidecar application the extension launches, the documentation, and 
 its own subproject with its own build, and the dependencies between them point one way.
 
 !!! note "Status"
-    Everything on this page is built, with one exception: the extension's two IIoT adapters (MQTT and MTConnect)
-    need no Isaac Sim and belong in the lib by the rule below, but stay in the extension until the behavior scripts
-    that import them from there are updated.
+    Everything on this page is built.
 
 ## The subprojects
 
 | Path | Name | What it is | What it produces |
 |---|---|---|---|
-| `iss/` | **the lib**, `amt-dtp-iss` | The Python interface to the service: the data models, the clients for the service and the coprocessor, the control APIs (segments, automation components, robots), logging, input devices. Pure Python, no Isaac Sim dependency, installable anywhere with `pip`. | `amt_dtp_iss-<version>-py3-none-any.whl` |
+| `iss/` | **the lib**, `amt-dtp-iss` | The Python interface to the service: the data models, the clients for the service and the coprocessor, the control APIs (segments, automation components, robots), the IIoT adapters behavior scripts use (MQTT, MTConnect), the behavior script loader, the coprocessor launcher, logging, input devices. Pure Python, no Isaac Sim dependency, installable anywhere with `pip`. | `amt_dtp_iss-<version>-py3-none-any.whl` |
 | `iscp/` | **the coprocessor (ISCP)**, `amt-dtp-iscp` | A separate application the extension starts and stops, for capabilities whose Python packages can't run inside Isaac Sim (today: boolean operations on meshes for process simulation, through trimesh, manifold3d and scipy). Depends on the lib. | `amt_dtp_iscp-<version>-py3-none-any.whl` |
 | `ise/` | **the extension (ISE)**, `amt.dtp.ise` | The Isaac Sim extension: everything that must run inside Isaac Sim (entities, transducers, robots, behavior scripts, the web APIs, the UI). It embeds the lib, the coprocessor with its packages, and the documentation. | one zip per platform, `amt_dtp_ise-<version>-<os>-<arch>.zip`, and the unbundled `amt_dtp_ise-<version>.zip` ([Build and Release](04-Build-and-Release.md#what-make-produces)) |
 | `docs/` | the documentation | This site (MkDocs), built once, published online **and** embedded in the extension, so an installed extension always carries the docs for its own version (served on port 8012). | `amt_dtp_ise_docs-<version>.zip` |
@@ -73,13 +71,17 @@ Modules are organized by domain, not by who uses them:
 
 | Module | Contents |
 |---|---|
-| `amt.dtp.iss.models` | the shared pydantic models (entities, configuration, custom data) and `models.editing`, helpers for editing models in a UI |
+| `amt.dtp.iss.models` | the shared pydantic models: the service configuration (`configuration`), workpieces and their materials (`workpiece`), the geometry workpieces are spawned from (`geometry`); all re-exported by the package |
 | `amt.dtp.iss.control` | the control APIs: `ApiHost`, automation components, `CoreApi`, segments, robots and motion, transducer models, client code generation |
-| `amt.dtp.iss.clients` | clients for the service's web APIs (`clients.service`) and for the coprocessor (`clients.coprocessor`, with its request and response models) |
-| `amt.dtp.iss.packaging` | environment and asset packages: layout and archives, validation, cleanup |
+| `amt.dtp.iss.client` | the Management API's client (`client.management`: `ManagementClient` and the request and response models) and the coprocessor's (`client.coprocessor`) |
+| `amt.dtp.iss.packaging` | environment and asset packages: layout and archives, validation, cleanup, the behavior script model (`scripts`) |
 | `amt.dtp.iss.geometry` | geometry helpers (face and point generators, transformers, refinement) |
 | `amt.dtp.iss.devices` | input devices (the SpaceMouse HID reader) |
 | `amt.dtp.iss.logging` | logging |
+
+A module with a leading underscore (`models._editing`, `packaging._loader`, `coprocessor._launcher`) is **private**:
+code only the extension uses, kept in the lib so that plain Python tests it. It is not part of the lib's interface
+and may change without notice.
 
 The lib is pure Python and stays that way. Optional extras add dependencies for particular uses:
 `amt-dtp-iss[server]` installs FastAPI and uvicorn for hosting the control APIs outside Isaac Sim;

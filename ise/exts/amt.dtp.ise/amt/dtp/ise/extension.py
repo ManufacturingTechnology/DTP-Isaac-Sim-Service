@@ -12,7 +12,7 @@ from .__version__ import __version__
 from .isaac_record import environment_warnings
 from amt.dtp.iss.control.codegen import set_generator
 from amt.dtp.iss.logging import _logger, ConsoleSink, LogLevels
-from .service.api import ApiService
+from .service.management import ManagementService
 from .service.entity import EntityService
 from .service.kinematics import KinematicsService
 from .service.coprocessor import CoProcessorService
@@ -63,7 +63,7 @@ class AmtDtpExtension(omni.ext.IExt):
             MenusService,
             EntityService,
             CoProcessorService, # Depends on ConfigurationService
-            ApiService, # Depends on SubscriptionFactoryService, CoProcessorService
+            ManagementService, # Depends on SubscriptionFactoryService, CoProcessorService
             KinematicsService, # Depends on ConfigurationService (port 8014 by default)
             SpacemouseService,
         ]

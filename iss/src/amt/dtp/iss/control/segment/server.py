@@ -22,7 +22,7 @@ from fastapi import APIRouter, Body, Header, HTTPException, Query, status
 from fastapi.responses import PlainTextResponse, StreamingResponse
 from pydantic import BaseModel
 
-from ..component import AutomationComponentBase
+from ..component import ActuatorOwnedError, AutomationComponentBase
 from ..core.server import API_PREFIX, AssetsArg, CoreApi
 from .codegen import client_class_name, client_file_name, generate_client_module
 from .engine import (
@@ -36,6 +36,7 @@ from .engine import (
     SegmentEvent,
     SegmentHaltedError,
 )
+from .servers import SegmentServer, SegmentServerInfo, SegmentServerSubset
 from .models import (
     BufferedEvent,
     ComponentDescription,
@@ -107,7 +108,7 @@ class _Subscriber:
             self.queue.put_nowait(self._CLOSED)
 
 
-class SegmentApi(CoreApi):
+class SegmentApi(CoreApi, SegmentServer):
     """The segment API for one or more automation components.
 
     Typical use from a behavior script::
@@ -163,27 +164,28 @@ class SegmentApi(CoreApi):
         if not isinstance(subscriber_queue_size, int) or subscriber_queue_size < 1:
             raise ValueError("subscriber_queue_size must be a positive int")
 
-        if isinstance(components, SegmentEngine):
-            engine = components
-            if model_prefix is not None and model_prefix != engine.model_prefix:
-                raise ValueError(f"model_prefix {model_prefix!r} differs from the engine's ({engine.model_prefix!r})")
-            if title is None:
-                title = engine.name
-        else:
-            engine = SegmentEngine(components, name=title, model_prefix=model_prefix,
-                                   max_queue_length=max_queue_length, buffer_size=buffer_size)
-            title = engine.name
-        single = next(iter(engine.components.values())) if len(engine.components) == 1 else None
-        if description is None:
-            description = single.description if single is not None else ""
-        super().__init__(title, description, version, port, host, assets)
-        self._segment = engine
+        SegmentServer.__init__(self, components, title, description, version, model_prefix, max_queue_length, buffer_size)
+        engine = self._segment
+        CoreApi.__init__(self, self._title, self._description, self._version, port, host, assets)
         self._subscriber_queue_size = subscriber_queue_size
         self._preview = bool(preview_features)
         self._client_source = self._generate_client_source()
         self._subscribers: Set[_Subscriber] = set()  # touched on the server loop only
         engine.add_listener(self._on_event)
         self.add_router(self._segment_router())
+
+    protocol = "http"
+
+    @property
+    def subset(self) -> SegmentServerSubset:
+        """The Segment API offers everything (it is the reference)."""
+        return SegmentServerSubset(queued_frames=True, acknowledged=True, sequenced=True, replay=True,
+                                   timing_modes=["lockstep", "as_fast_as_possible"])
+
+    def _addresses(self) -> Dict[str, Any]:
+        return {"url": f"http://{self._host}:{self._port}{SEGMENT_PREFIX}",
+                "docs": f"http://{self._host}:{self._port}/api/docs",
+                "client_module": f"http://{self._host}:{self._port}{SEGMENT_PREFIX}/models.py"}
 
     def _generate_client_source(self) -> str:
         """The generated client module (called once by the constructor). Subclasses extend it."""
@@ -196,59 +198,6 @@ class SegmentApi(CoreApi):
     # ---- properties ---------------------------------------------------------------------------
 
     @property
-    def segment(self) -> SegmentEngine:
-        """The segment engine this API serves."""
-        return self._segment
-
-    @property
-    def components(self) -> Dict[str, AutomationComponentBase]:
-        """The served components, by id."""
-        return self._segment.components
-
-    @property
-    def model_prefix(self) -> str:
-        return self._segment.model_prefix
-
-    @property
-    def component_commands_model(self) -> Type[BaseModel]:
-        """The row of commands in a command frame, e.g. ``MachiningCellComponentCommands``."""
-        return self._segment.models.component_commands
-
-    @property
-    def component_states_model(self) -> Type[BaseModel]:
-        """The row of component states in a response frame, e.g. ``MachiningCellComponentStates``."""
-        return self._segment.models.component_states
-
-    @property
-    def component_configs_model(self) -> Type[BaseModel]:
-        """The configuration by component id, e.g. ``MachiningCellComponentConfigs``."""
-        return self._segment.models.component_configs
-
-    @property
-    def configuration_model(self) -> Type[BaseModel]:
-        """E.g. ``MachiningCellConfiguration``."""
-        return self._segment.models.configuration
-
-    @property
-    def command_frame_model(self) -> Type[BaseModel]:
-        """E.g. ``MachiningCellCommandFrame``."""
-        return self._segment.models.command_frame
-
-    @property
-    def response_frame_model(self) -> Type[BaseModel]:
-        """E.g. ``MachiningCellResponseFrame``."""
-        return self._segment.models.response_frame
-
-    @property
-    def command_response_model(self) -> Type[BaseModel]:
-        """E.g. ``MachiningCellCommandResponse``."""
-        return self._segment.models.command_response
-
-    @property
-    def fingerprint(self) -> str:
-        return self._segment.fingerprint
-
-    @property
     def client_source(self) -> str:
         """The generated client module served at ``/api/segment/models.py``."""
         return self._client_source
@@ -258,38 +207,9 @@ class SegmentApi(CoreApi):
         return client_file_name(self._segment.model_prefix)
 
     @property
-    def latest(self) -> Optional[BaseModel]:
-        """The response frame of the latest step, or None if no step has run yet."""
-        return self._segment.latest
-
-    # ---- the segment (thread-safe; usable from Python as well as through the API) -------------------
-
-    def step(self, physics_time_step: float, timeline_time: Optional[float] = None,
-             physics_time: Optional[float] = None) -> BaseModel:
-        """Advance one physics step; see :meth:`SegmentEngine.step`. Call it once per physics step, from
-        one behavior script's ``on_physics``."""
-        return self._segment.step(physics_time_step, timeline_time=timeline_time, physics_time=physics_time)
-
-    def enqueue(self, frames: List[Any]) -> BaseModel:
-        """Append command frames to the queue (all or nothing)."""
-        return self._segment.enqueue(frames)
-
-    def pending(self) -> List[BaseModel]:
-        """The command frames waiting in the queue, in execution order."""
-        return self._segment.pending()
-
-    def clear(self) -> List[BaseModel]:
-        """Remove every command frame from the queue and return them; releases a halt."""
-        return self._segment.clear()
-
-    @property
     def preview_features(self) -> bool:
         """Whether the deferred preview features are served (see the constructor)."""
         return self._preview
-
-    def resume(self) -> SegmentStatus:
-        """Release a halt (after a failed frame), or a pause (a preview feature)."""
-        return self._segment.resume()
 
     def pause(self) -> SegmentStatus:
         """Pause the queue without clearing it (resume continues). A preview feature (deferred): needs
@@ -330,9 +250,10 @@ class SegmentApi(CoreApi):
             components=[
                 ComponentDescription(id=id, name=c.name, description=c.description, version=c.version,
                                      sensors=c.sensor_ids, actuators=c.actuator_ids,
-                                     configurable=c.config_model is not None)
+                                     configurable=c.config_model is not None, owners=c.actuator_owners)
                 for id, c in engine.components.items()
             ],
+            extras=dict(engine.extras),
             steps=engine.steps,
             physics_time_step=engine.physics_time_step,
             timeline_time_step=engine.timeline_time_step,
@@ -478,9 +399,25 @@ and use `{client_class_name(self.model_prefix)}` (or the alias `Client`). Requir
         def queue_full(ex: QueueFullError) -> HTTPException:
             return HTTPException(status_code=413, detail=str(ex))  # 413 Content Too Large
 
+        def owned(ex: ActuatorOwnedError) -> HTTPException:
+            return HTTPException(status_code=409, detail=_coded(  # 409 Conflict: another system commands it
+                ErrorCode.ACTUATOR_OWNED, str(ex), component=ex.component, transducer=ex.transducer, owner=ex.owner,
+                owned=[{"component": c, "transducer": t, "owner": o} for c, t, o in ex.owned]))
+
         @router.get("/info", summary="Get Segment Info", response_model=SegmentPreviewInfo if self._preview else SegmentInfo)
         async def info():
             return self._info()
+
+        @router.get(
+            "/servers",
+            summary="List Servers",
+            description="Every server of this segment, this API included: MQTT, Kafka and Modbus servers carry the "
+                        "same frames over a messaging protocol. Each entry gives the subset of the Segment API the "
+                        "server offers and its addresses (a URL, topics; for Modbus the register map).",
+            response_model=List[SegmentServerInfo],
+        )
+        async def servers():
+            return [server.info() for server in engine.servers]
 
         @router.get(
             "/models.py",
@@ -518,6 +455,8 @@ and use `{client_class_name(self.model_prefix)}` (or the alias `Client`). Requir
         def enqueue(frames: List[BaseModel], expected_revision: Optional[int] = None) -> BaseModel:
             try:
                 return engine.enqueue(frames, expected_revision=expected_revision)
+            except ActuatorOwnedError as ex:
+                raise owned(ex)
             except QueueFullError as ex:
                 raise queue_full(ex)
             except QueueChangedError as ex:
@@ -616,6 +555,8 @@ and use `{client_class_name(self.model_prefix)}` (or the alias `Client`). Requir
                 future = engine.submit(frame)
             except SegmentHaltedError as ex:
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=_coded(ErrorCode.HALTED, str(ex)))
+            except ActuatorOwnedError as ex:
+                raise owned(ex)
             except QueueFullError as ex:
                 raise queue_full(ex)
             waiting = asyncio.wrap_future(future)

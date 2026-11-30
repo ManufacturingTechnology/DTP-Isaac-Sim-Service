@@ -1,13 +1,13 @@
 """The coprocessor's boundary is engine-neutral (build spec C5, ADR-0032): its own code imports from the lib only the
-`geometry` domain, the models it serves (`models`), the coprocessor client types (`clients`) and `logging`; never
-`control`, `packaging` or `devices`; and nothing from Isaac Sim (`pxr`, `omni`, `isaacsim`, `carb`). Enforced here
+`geometry` domain, the models it serves (`models`), the coprocessor client types (`client`) and `logging`; never
+`control`, `packaging` or `devices`, never a private module (a leading underscore, ADR-0049); and nothing from Isaac Sim (`pxr`, `omni`, `isaacsim`, `carb`). Enforced here
 by reading the installed package's sources."""
 import ast
 from pathlib import Path
 
 import amt.dtp.iscp
 
-ALLOWED_LIB_MODULES = {"geometry", "models", "clients", "logging"}
+ALLOWED_LIB_MODULES = {"geometry", "models", "client", "logging"}
 ISAAC_MODULES = {"pxr", "omni", "isaacsim", "carb"}
 
 
@@ -33,7 +33,7 @@ def test_coprocessor_imports_only_allowed_lib_domains():
         for module in _imports(tree):
             if module == "amt.dtp.iss" or module.startswith("amt.dtp.iss."):
                 domain = module[len("amt.dtp.iss."):].split(".")[0] if module != "amt.dtp.iss" else ""
-                if domain not in ALLOWED_LIB_MODULES:
+                if domain not in ALLOWED_LIB_MODULES or any(part.startswith("_") for part in module.split(".")):
                     offenders.append(f"{name}: {module}")
     assert not offenders, "\n".join(offenders)
 

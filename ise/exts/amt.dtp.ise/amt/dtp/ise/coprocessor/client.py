@@ -22,7 +22,8 @@ from ..isaac5_compatibility import SingleRigidPrim
 
 from .. import __version__
 from amt.dtp.iss.models import *
-from amt.dtp.iss.clients.coprocessor import *
+from amt.dtp.iss.client.coprocessor import *
+from .app import ready_client
 from ..entity.workpiece import *
 
 
@@ -541,7 +542,7 @@ class SubtractiveCosimulator:
 
         # TODO: make sure workpiece and tools are meshes which can be used in cosimulator
 
-        self._client = CoProcessorClient()
+        self._client = ready_client()  # waits for a coprocessor that is still starting (ADR-0053)
         self._workpiece_id: Optional[str] = None
         self._step_thread_exit_flag: bool = False
         self._step_thread: Optional[threading.Thread] = None
@@ -796,7 +797,7 @@ class AdditiveCosimulator:
 
         # TODO: make sure workpiece and tools are meshes which can be used in cosimulator
 
-        self._client = CoProcessorClient()
+        self._client = ready_client()  # waits for a coprocessor that is still starting (ADR-0053)
         self._workpiece_id: Optional[str] = None
         self._step_thread_exit_flag: bool = False
         self._step_thread: Optional[threading.Thread] = None

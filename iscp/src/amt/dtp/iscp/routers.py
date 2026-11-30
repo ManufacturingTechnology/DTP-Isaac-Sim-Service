@@ -4,12 +4,14 @@ import time
 import io
 from http.client import responses
 from queue import Queue
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Tuple, Type
 from threading import Thread
+import os
 import tempfile
+from pathlib import Path
 import shutil
 import importlib.util
-from pydantic import Json
+from pydantic import BaseModel, Json
 
 from fastapi import FastAPI, HTTPException, status, UploadFile, File, APIRouter, Form
 from fastapi.responses import FileResponse, StreamingResponse
@@ -27,7 +29,7 @@ from .geometry import *
 from .process import *
 from amt.dtp.iss.geometry import FaceRefiner
 from amt.dtp.iss.models import FaceGeometry
-from amt.dtp.iss.clients.coprocessor import *
+from amt.dtp.iss.client.coprocessor import *
 
 routers: List[APIRouter] = []
 

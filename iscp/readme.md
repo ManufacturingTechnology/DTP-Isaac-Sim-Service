@@ -5,7 +5,7 @@ are not possible inside Isaac Sim itself: many Python packages (mesh processing 
 `scikit-image`, and optionally STEP import) conflict with the packages in Isaac Sim's Python environment, so they run
 here, in their own virtual environment, behind a web API. The lib, `amt-dtp-iss` (`iss/` in this repository), is a
 dependency (`amt-dtp-iss==<version>`, the same version, released together) and provides the API client
-(`amt.dtp.iss.clients.coprocessor`); the co-processor itself imports only the lib's `geometry`, `models`, `clients` and
+(`amt.dtp.iss.client.coprocessor`); the co-processor itself imports only the lib's `geometry`, `models`, `client` and
 `logging`, so its API stays engine-neutral.
 
 The co-processor is packaged inside the AMT DTP ISE (`ise/` in this repository), which installs, launches and

@@ -6,7 +6,7 @@ import pytest
 from pydantic import BaseModel, Field
 from pydantic.fields import FieldInfo
 
-from amt.dtp.iss.models.editing import (
+from amt.dtp.iss.models._editing import (
     default_value, drop_target, is_list_annotation, item_title, length_limits, list_item_annotation,
     model_defaults, move, to_plain, unwrap_optional,
 )
