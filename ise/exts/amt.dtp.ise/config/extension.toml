@@ -1,5 +1,5 @@
 [package]
-version = "0.1.0-alpha.4"
+version = "0.1.0-alpha.5"
 category = "Simulation"
 title = "AMT DTP Isaac Sim Service (ISS)"
 description = "AMT Digital Testbed Platform (DTP) Isaac Sim Extension (ISE): simulates manufacturing cells (machines, robots, workpieces) and controls them over web APIs. Apache-2.0; see LICENSE.TXT, NOTICE and THIRD-PARTY-NOTICES.md."

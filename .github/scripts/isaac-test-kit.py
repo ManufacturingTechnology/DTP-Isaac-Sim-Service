@@ -32,6 +32,8 @@ PASS, FAIL or SKIP with a note), then asks Kit to quit:
                     own timeout)
     coprocessor-restart  a SECOND start in the same session (stopped and started again through the extension's
                     service): `ready` within 10 s from a bundle, 30 s otherwise
+    coprocessor-lost     the coprocessor's process is killed from outside: the launcher reports it (`failed`, `lost`)
+                    within 15 s, and a restart through the service makes it `ready` again
     api-coprocessor-state  the Management API reports that state (`GET /api/extension/coprocessor` = `ready`)
 
 Threading (AGENTS.md, `Reference/threading-model.md`): everything that touches Kit runs on Kit's loop, in short
@@ -338,6 +340,30 @@ async def _check_coprocessor_restart(service) -> None:
         return
     service.restart()
     _judge_start("coprocessor-restart", await _settled(application, 60.0), first_start=False)
+    # A coprocessor that dies on its own: kill its process, expect the launcher to say it was lost, restart it
+    if application.state == "ready" and application.pid is not None:
+        import signal  # noqa: PLC0415
+        try:
+            os.kill(application.pid, signal.SIGTERM)
+        except OSError as ex:
+            _fail("coprocessor-lost", f"could not kill the coprocessor's process: {ex}")
+        else:
+            started = time.monotonic()
+            while application.state == "ready" and time.monotonic() - started < 15.0:
+                await asyncio.sleep(0.1)
+            noticed = time.monotonic() - started
+            status = application.status()
+            if status["state"] != "failed" or not status.get("lost"):
+                _fail("coprocessor-lost", f"killed, but the state is '{status['state']}' (lost: {status.get('lost')})"
+                                          f" after {noticed:.1f} s")
+            else:
+                service.restart()
+                again = await _settled(application, 60.0)
+                (_ok if again["state"] == "ready" else _fail)(
+                    "coprocessor-lost", f"killed: reported lost after {noticed:.1f} s; restarted: state"
+                                        f" '{again['state']}'" + (f", {again['error']}" if again["error"] else ""))
+    else:
+        _skip("coprocessor-lost", "the second start did not become ready, so a loss is not simulated")
     # The Management API reports the same state (its own thread; asked from a worker thread, as the other probes)
     result: dict = {}
     thread = threading.Thread(target=_poll, args=("http://127.0.0.1:8012/api/extension/coprocessor", 10.0, result),

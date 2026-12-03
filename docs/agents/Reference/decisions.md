@@ -1154,6 +1154,19 @@ sources; each entry below points at its sections.
     start is one) are to be reported through the Management API as well, so that an instance without a GUI can be
     diagnosed remotely. The draft is in the local scratch docs; the code marks the two places that would report
     to it with `NOTE (error channel, planned)`.
+  - **Amendment (the user, 2026-11-30): a coprocessor that is not there is reported, and nothing is blocked for
+    it.** Play and the Management API are not held until the coprocessor is ready: most scenes never use it, an
+    install would hold them for minutes, a disabled coprocessor forever, and the Management API is where a remote
+    system reads the state. Instead:
+    - the launcher **keeps watching** a ready coprocessor; when its process exits without a stop, the state
+      becomes `failed` with `lost` set (the Management API's status carries `lost`);
+    - a failed start and a lost coprocessor both open the error window, which now has a **Restart** button
+      (no silent automatic restart: a crash loop would hide its cause);
+    - a request that arrives **during an install fails at once** with the reason, instead of waiting out its
+      limit for something that takes minutes; while the coprocessor is `starting` it still waits;
+    - **pressing Play while the coprocessor is not ready** logs a warning and shows one for a few seconds.
+    The 5 s warning for a disabled coprocessor stays as it is: that is a setting, not a fault, and the extension
+    owns no process to watch then.
 - **Alternatives:** keep the blocking start and raise the budget (rejected: the install still freezes Isaac Sim
   for minutes, and nothing tells the user why); fail a request at once while the coprocessor starts (rejected:
   every caller would have to retry); ship bytecode (rejected, above); a modal progress window from the start
@@ -1163,3 +1176,22 @@ sources; each entry below points at its sections.
 - **Confidence:** High for the mechanism (Tier 1 tests of every state and failure; Tier 3 from the checkout and
   from the Windows zip, 2026-11-30; the install from the unbundled zip, the notification and the error window seen
   in the application by the user the same day). **Status:** Implemented 2026-11-30.
+
+## ADR-0054: Binary files are checked for integrity and marked binary for git
+- **Context:** the docs' `banner.png` and `icon.png` were committed damaged in the docs restructure (`c42035f`): a
+  tool outside git had turned every CRLF into LF, and nothing failed until the images didn't show. The content check
+  skips binary files, and the repository had no `.gitattributes`.
+- **Decision (the user, 2026-12-03):**
+  - `.github/scripts/check-binaries.py` checks the structure of every image, archive, font, PDF and USD crate file git
+    would commit (PNG chunk CRCs, ZIP member CRCs, the other formats' signatures and end markers), in the same layers
+    as the content check except the agent hook: `make check` (`binary-check`, so CI) and the opt-in pre-commit hook.
+  - `.gitattributes` marks the same formats `binary`, so git never converts or text-diffs them whatever a clone's
+    settings are.
+  - Details, the probe and how to add a format: `Reference/dev-environment.md`, "Binary check".
+- **Alternatives:** `.gitattributes` alone (rejected: the damage happened before git saw the files, so it would not
+  have caught this case); folding the check into `check-content.py` (rejected: that script is about what a file says,
+  this one about whether it is intact, and its agent hook sees only text writes); Git LFS for binaries (not needed at
+  four small images).
+- **Revisit if:** the repository starts tracking many or large binaries (then Git LFS), or a format is added that
+  needs a deeper check than its signature.
+- **Confidence:** High. **Status:** Implemented 2026-12-03.

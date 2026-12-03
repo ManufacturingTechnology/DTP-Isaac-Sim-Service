@@ -166,9 +166,12 @@ starts.
 
     The ISE starts its co-processor in the background, so Isaac Sim stays usable while it comes up. A notification
     in the corner of the viewport says so when the start takes more than a moment and goes away when the
-    co-processor is ready; if the start fails, a window shows the co-processor's own error. A feature that needs
-    the co-processor (creating a workpiece, converting geometry, a process simulation) waits for it, for up to a
-    minute, when it is used before the co-processor is ready.
+    co-processor is ready; if the start fails, or if the co-processor stops later on its own, a window shows its
+    error, with a **Restart** button. A feature that needs the co-processor (creating a workpiece, converting
+    geometry, a process simulation) waits for it, for up to a minute, when it is used while the co-processor is
+    still starting; while it is being installed, or after it failed, the feature fails at once with the reason.
+    Nothing else waits: Play and the Management API work throughout, and pressing Play while the co-processor is
+    not ready shows a short warning.
 
     From a platform zip, the co-processor runs on Isaac Sim's own Python, from the packages in the zip
     (`coprocessor/site-<os>-<arch>/`): no setup, no download. The **first** start after unzipping takes longer,
@@ -190,7 +193,7 @@ starts.
 
     Without the UI (headless, a container), the same states are in the log and on the Management API:
     `GET http://localhost:8012/api/extension/coprocessor` answers `installing`, `starting`, `ready`, `failed`
-    (with the error) or `disabled`.
+    (with the error, and `lost` when it had been running) or `disabled`.
 
     ??? note "Troubleshooting"
 

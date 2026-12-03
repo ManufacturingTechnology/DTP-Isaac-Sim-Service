@@ -565,7 +565,10 @@ subprojects, as the final pass. `ise/` has no suite: the Isaac-free code moved t
     until it answers (`ready`; `reported_version`, `ready_after_s` from the launch of the process) or the process
     exits, `ready_timeout` (180 s) passes, or the install fails (`failed`, `error`; the process is terminated).
     `state`, `status()` (one snapshot), `add_state_listener(fn)` (called on the thread that made the change),
-    `wait_ready(timeout=60)` (returns the version, or raises `CoProcessorNotReady` with `.state` and `.error`),
+    `wait_ready(timeout=60)` (returns the version, or raises `CoProcessorNotReady` with `.state` and `.error`;
+    at once while `installing`, since an install takes minutes), `lost` and the worker's watch (every
+    `watch_interval` = 1 s it looks at a ready process; an exit without a stop makes the state `failed` with
+    `lost` true and the error `The coprocessor stopped unexpectedly (exit code N) …`; a new start clears it),
     `stop()` (also cancels a start; a running install is not interrupted, its worker launches nothing afterwards).
     The blocking `start()` is kept (launch, then the `startup_wait` watch for an early exit; state `starting`
     until `wait_ready` sees the answer). The process's output is relayed to the log only once it is ready, so an
@@ -584,7 +587,12 @@ subprojects, as the final pass. `ise/` has no suite: the Isaac-free code moved t
     loading); the state is then `disabled`. `stop()` on the launcher waits for the worker of a background start,
     so a start cancelled before its launch cannot launch afterwards (found on Linux, 2026-11-30). The Management
     API serves
-    `GET /api/extension/coprocessor` (`CoProcessorStatus`; `ManagementClient.extension_coprocessor()`).
+    `GET /api/extension/coprocessor` (`CoProcessorStatus`, with `lost`; `ManagementClient.extension_coprocessor()`).
+    The update subscription stays for the life of the service (the watch may report a loss at any time; with
+    nothing recorded it returns at once). The error window carries a **Restart** button (`service.restart`) and
+    is worded for a failed start or for a lost coprocessor. A timeline `PLAY` subscription logs and shows a 6 s
+    warning when Play is pressed while the state is `installing`, `starting`, `failed` or `stopped`; it holds
+    nothing.
   - **Measured 2026-11-30, Windows, the `windows-x86_64` zip:** the first start of a freshly unpacked bundle takes
     about 12 s on its own (probe: the bundle unzipped to a new folder, `launch.py` started with Isaac Sim's
     `python.exe -I -S`, time to the first answer: 12.0 s; 1.2 s on the second start; 3.5 s when only the bytecode
@@ -594,6 +602,8 @@ subprojects, as the final pass. `ise/` has no suite: the Isaac-free code moved t
     (its header's magic number; [PEP 3147](https://peps.python.org/pep-3147/)), so shipped bytecode would tie each
     zip to the exact Python of one Isaac Sim release and silently stop helping on another, for about 2 of the 12
     seconds and a larger download. The build keeps excluding `__pycache__` and installing with `--no-compile`.
+  - **Tier 3** also kills the coprocessor's process and expects `failed` with `lost` within 15 s, then `ready`
+    again after `service.restart()` (`coprocessor-lost`).
   - **Tier 3** judges `coprocessor-launch` (the first start: 30 s from a bundle, 180 s from the development venv,
     900 s for the first-start install) and `coprocessor-restart` (a second start through `service.restart()`: 10 s
     from a bundle, 30 s otherwise) from the launcher's `ready_after_s`, and `api-coprocessor-state` (the Management
@@ -707,7 +717,7 @@ only orchestrator; phase 3 (same day) made the lib an artifact the others consum
 
 - **Targets:** `make` = `make build` then `make check`; `make build` builds `lib-wheel` → `coprocessor-wheel` →
   `docs-zip` → `extension-zip` (declared dependencies, so `make -j4 build` works); `make check` = `license-check` +
-  `notices-check` + `content-check` + `artifact-check` + `docs-check` + `vscode-check` (+ the quality tools in
+  `notices-check` + `content-check` + `binary-check` + `artifact-check` + `docs-check` + `vscode-check` (+ the quality tools in
   `QUALITY_ENFORCE`, none by default); `make quality` / `make quality-<tool>`; `make lint`; `make test`; `make clean`; `make distclean`. CI's
   `build-linux` (`.github/actions/build-linux/action.yml`, shared with the release workflow) runs `make build`,
   asserts that `dist/` holds exactly the artifact list (one platform zip per platform from `isaac-record.py
@@ -925,9 +935,40 @@ denylist, secrets and personal information, and fails on a match. ADR-0026, ADR-
 - **Agent hook:** the same script with `--hook` runs before every Write/Edit/MultiEdit/NotebookEdit
   (`.claude/settings.json`) and blocks (exit 2, reason on stderr) a write into a tracked file of this or a sibling
   repository. It needs `python3` on `PATH` (on Windows, the Microsoft Store alias works).
-- **Pre-commit (opt-in per clone):** `git config core.hooksPath .githooks` runs `check-content.py --staged`.
+- **Pre-commit (opt-in per clone):** `git config core.hooksPath .githooks` runs `check-content.py --staged`, then
+  `check-binaries.py --staged`.
 - **Exceptions:** a reviewed false positive goes into the script's `ALLOW` (path -> reason).
-- **Not scanned:** binary files; text written by shell commands is caught by `make`/pre-commit, not the hook.
+- **Not scanned:** binary files (the binary check below covers their integrity, not their content); text written by
+  shell commands is caught by `make`/pre-commit, not the hook.
+
+## Binary check
+
+`make check` also runs `make binary-check`: `.github/scripts/check-binaries.py` reads every image, archive, font,
+PDF and USD crate file git would commit, by extension, and fails when its structure is broken (ADR-0054). PNG: the
+signature, every chunk's CRC, IHDR first and IEND last ([PNG specification](https://www.w3.org/TR/png-3/), 5.2 and
+5.3). ZIP and the formats on it (`.zip`, `.whl`, `.usdz`, Office files): `zipfile.testzip()`. JPEG, GIF, WebP, ICO,
+PDF, WOFF/WOFF2, TrueType/OpenType, `.usdc` (and `.usd` unless it starts `#usda`): the magic bytes, plus JPEG's EOI,
+GIF's trailer, PDF's `%%EOF` and WebP's RIFF length. `--staged` checks the staged versions (the pre-commit hook).
+Standard library only.
+
+- **Why:** a binary file that passes through a tool treating it as text is damaged silently. The docs' `banner.png`
+  and `icon.png` were committed with every CRLF turned into LF in the docs restructure (`c42035f`), and nothing
+  failed until the images didn't show. Git was not the cause: with this repository's settings, `core.autocrlf`
+  `input` or `true` and `* text=auto eol=lf` all stored the good PNG unchanged; only a forced `* text eol=lf` made
+  the same damage (probe, 2026-12-03, a scratch repository). The conversion happened in the working tree, before
+  `git add`; which tool did it is unknown ❓.
+- **`.gitattributes`** marks the same formats `binary` (`-text -diff -merge`;
+  [gitattributes](https://git-scm.com/docs/gitattributes)), so no clone's line-ending settings and no later `text`
+  rule can convert them. It guards git's side only; the check catches the rest.
+- **Probed 2026-12-03** (a scratch repository): the committed corrupt icon ("PNG signature lost its CR"), a flipped
+  byte in IDAT (wrong CRC), a truncated PNG, a damaged and a CRLF-converted ZIP, a PDF and a JPEG without their
+  markers, and a text file named `.usdc` all failed; the repository's four PNGs pass, in `make` under WSL too.
+- **When adding a binary file:** copy it byte for byte (`cp`, a file manager, `git show <rev>:<path> > file` in
+  bash), since a text editor, a tool that reads text, or Windows PowerShell 5.1's `>` (which re-encodes its output
+  as text ❓, from Microsoft's
+  [about_Redirection](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_redirection))
+  damages it; run the check; add a new format's
+  extension to both the script's `_checkers()` and `.gitattributes`.
 
 ## Docs
 

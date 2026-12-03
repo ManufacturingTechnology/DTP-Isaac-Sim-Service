@@ -20,7 +20,7 @@ endif
 # coprocessor wheel if one exists" would have shipped a stale coprocessor (spec B2, finding S6). `build` does not
 # depend on `clean`: each subproject's `build` removes its own outputs first, inside its recipe, so `make -j` is safe.
 .PHONY: all build lib-wheel coprocessor-wheel docs-zip extension-zip
-.PHONY: check license-check notices-check content-check artifact-check docs-check vscode-check lint test isaac-record isaac-test dev clean distclean
+.PHONY: check license-check notices-check content-check binary-check artifact-check docs-check vscode-check lint test isaac-record isaac-test dev clean distclean
 
 # The Isaac Sim environment record (spec §6, ADR-0036): the one statement of which Isaac Sim the service is built
 # and tested against. `make isaac-record` regenerates it from the install behind ise/isaac-sim (never edit it by
@@ -117,7 +117,7 @@ extension-zip: lib-wheel coprocessor-wheel docs-zip
 # commit, and a strict docs build. They build nothing: run `make build` (or `make`) first; `license-check` and
 # `notices-check` say so if the wheels or the bundles are missing.
 # The code-quality tools (`make quality`, below) are not part of `check` until a tool is named in QUALITY_ENFORCE.
-check: license-check notices-check content-check artifact-check docs-check vscode-check $(addprefix quality-,$(QUALITY_ENFORCE))
+check: license-check notices-check content-check binary-check artifact-check docs-check vscode-check $(addprefix quality-,$(QUALITY_ENFORCE))
 
 # License check, two scopes (spec §5.4, ADR-0040). P1, everything we depend on, extras included, as two closures
 # because they are two environments: (1) the lib wheel with every extra (`server`, `usd`, `dev`), the coprocessor
@@ -148,6 +148,12 @@ notices-check:
 # get the same check as a hook before every file write. Policy: .github/scripts/check-content.py.
 content-check:
 	python3 .github/scripts/check-content.py
+
+# Binary check: every image, archive, font, PDF and USD crate file git would commit is intact (a PNG's chunk CRCs, a
+# ZIP's member CRCs, the other formats' magic bytes and end markers), so a file damaged by a text-mode copy or a
+# line-ending conversion fails here instead of on the docs site. Policy: .github/scripts/check-binaries.py.
+binary-check:
+	python3 .github/scripts/check-binaries.py
 
 # Artifact privacy check: nothing in dist/ identifies the machine or the person that built it: no direct_url.json
 # (pip's record of a wheel installed by path, which holds that path) and none of the build host's own locations (the

@@ -4,7 +4,9 @@ how the start is going, and is where the rest of the extension waits for it (ADR
 Threads: `_service_start` and `_service_stop` run on Isaac Sim's main thread and return at once. The launcher's
 worker thread installs (the unbundled zip), launches and waits for the first answer; it calls `_on_state`, which
 only logs and records the change. A Kit update subscription, on the main thread, turns the recorded change into the
-notification or the error window (`ui/coprocessor_status.py`) and ends itself once the start has settled.
+notification or the error window (`ui/coprocessor_status.py`); it stays for the life of the service, because the
+launcher keeps watching a ready coprocessor and may report later that it was lost. A timeline subscription warns at
+Play when the coprocessor is not ready.
 """
 import threading
 import time
@@ -35,6 +37,7 @@ class CoProcessorService(Service):
         self._application: Optional[CoProcessorApplication] = None
         self._status_ui = None
         self._update_subscription = None
+        self._play_subscription = None
         # The latest state change, written by the launcher's worker thread, shown by the main thread
         self._change_lock = threading.Lock()
         self._changed: Optional[tuple] = None  # (state, error, time.monotonic() of the change)
@@ -49,7 +52,8 @@ class CoProcessorService(Service):
         """The coprocessor's state for the Management API: the launcher's snapshot, or ``disabled`` when the
         extension does not start it (`autostart_coprocessor` off: it is run by someone else, or not at all)."""
         if self._application is None:
-            return {"state": "disabled", "source": None, "error": None, "version": None, "ready_after_s": None}
+            return {"state": "disabled", "source": None, "error": None, "version": None, "ready_after_s": None,
+                    "lost": False}
         return self._application.status()
 
     def wait_ready(self, timeout: float = 60.0) -> None:
@@ -65,6 +69,8 @@ class CoProcessorService(Service):
         way). Main thread."""
         if self._application is None:
             return
+        if self._status_ui is not None:
+            self._status_ui.close_error()
         self._application.stop()
         self._shown_state = None
         self._subscribe()
@@ -83,6 +89,7 @@ class CoProcessorService(Service):
                 self._changed = ("disabled", None, time.monotonic())
             self._subscribe()
             return
+        self._subscribe_play()
         self._application = CoProcessorApplication()
         self._application.add_state_listener(self._on_state)
         self._status_ui = self._make_status_ui()
@@ -155,11 +162,47 @@ class CoProcessorService(Service):
 
     def _unsubscribe(self) -> None:
         self._update_subscription = None
+        self._play_subscription = None
+
+    def _subscribe_play(self) -> None:
+        try:
+            import omni.timeline  # noqa: PLC0415 (Kit only)
+            self._play_subscription = (
+                omni.timeline.get_timeline_interface().get_timeline_event_stream().create_subscription_to_pop_by_type(
+                    int(omni.timeline.TimelineEventType.PLAY), self._on_play, name="amt.dtp.ise coprocessor at play"))
+        except Exception as ex:  # noqa: BLE001
+            _logger.trace(f"No timeline subscription for the coprocessor's warning at Play: {ex}")
+
+    def _on_play(self, event) -> None:
+        """Play was pressed: say so, without holding anything, when the coprocessor is not ready. A script that
+        needs it then waits (while it is starting) or fails with the reason (installing, failed)."""
+        try:
+            application = self._application
+            if application is None:
+                return
+            state = application.state
+            if state == "ready":
+                return
+            text = {
+                "installing": "the co-processor is still being installed (several minutes); scripts that need it"
+                              " will fail until it is ready.",
+                "starting": "the co-processor is still starting; scripts that need it wait for it.",
+                "failed": "the co-processor is not running; scripts that need it will fail.",
+                "stopped": "the co-processor is stopped; scripts that need it will fail.",
+            }.get(state)
+            if text is None:
+                return
+            _logger.warning(f"Play was pressed while {text}")
+            if self._status_ui is not None:
+                self._status_ui.show_warning(f"AMT DTP ISS: Play was pressed while {text}", seconds=6)
+        except Exception as ex:  # noqa: BLE001 (never into Kit's event loop)
+            _logger.trace(f"The coprocessor's warning at Play failed: {ex}")
 
     def _on_update(self, event) -> None:
-        """Every frame while a start is under way: show what the worker thread recorded. A start that answers
+        """Every frame for the life of the service: show what the worker thread recorded. A start that answers
         within two seconds shows nothing; a slower one, and every install, shows a notification until it is ready;
-        a failed one opens the error window. Then the subscription ends."""
+        a failed one, and a coprocessor that was ready and then lost, opens the error window with a Restart
+        button. With nothing recorded it returns at once, so it costs a comparison per frame."""
         try:
             with self._change_lock:
                 changed = self._changed
@@ -191,12 +234,16 @@ class CoProcessorService(Service):
                 self._settled(state)
             elif state == "failed":
                 if ui is not None and self._shown_state != "failed":
+                    lost = self._application is not None and self._application.lost
                     ui.show_error(
-                        "AMT DTP ISS: the co-processor did not start",
-                        "The co-processor could not be started, so the features that need it (workpiece"
-                        " generation, geometry conversion, process simulation) are unavailable until it runs."
-                        " Its message is below; the Isaac Sim log has the details.",
-                        error or "")
+                        "AMT DTP ISS: the co-processor stopped" if lost else "AMT DTP ISS: the co-processor did not start",
+                        ("The co-processor was running and has stopped unexpectedly" if lost
+                         else "The co-processor could not be started")
+                        + ", so the features that need it (workpiece generation, geometry conversion, process"
+                          " simulation) are unavailable until it runs again. Its message is below; the Isaac Sim"
+                          " log has the details. Restart starts it again.",
+                        error or "",
+                        on_restart=self.restart)
                 self._settled(state)
             elif state == "stopped":
                 if ui is not None:
@@ -204,11 +251,11 @@ class CoProcessorService(Service):
                 self._settled(state)
         except Exception as ex:  # noqa: BLE001 (a display problem must not reach Kit's loop)
             _logger.trace(f"The coprocessor's status display failed: {ex}")
-            self._unsubscribe()
+            with self._change_lock:
+                self._changed = None
 
     def _settled(self, state: str) -> None:
         self._shown_state = state
         with self._change_lock:
             if self._changed is not None and self._changed[0] == state:
                 self._changed = None
-        self._unsubscribe()

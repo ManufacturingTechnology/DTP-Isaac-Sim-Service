@@ -23,6 +23,8 @@ class CoProcessorStatus(BaseModel):
     version: Optional[str] = Field(None, description="The version the coprocessor reported when it became ready.")
     ready_after_s: Optional[float] = Field(None, description="Seconds from the launch of the process to its first "
                                                              "answer.")
+    lost: bool = Field(False, description="True when the state is failed because a coprocessor that was ready "
+                                          "exited on its own.")
 
 
 class TimelineInfoReponse(BaseModel):

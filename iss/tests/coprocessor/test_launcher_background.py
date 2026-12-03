@@ -77,7 +77,8 @@ def test_a_new_launcher_is_stopped(tmp_path):
     assert launcher.state == "stopped" and launcher.error is None and launcher.source is None
     assert launcher.reported_version is None and launcher.ready_after_s is None
     assert launcher.status() == {"state": "stopped", "source": None, "error": None, "version": None,
-                                 "ready_after_s": None}
+                                 "ready_after_s": None, "lost": False}
+    assert not launcher.lost
     assert CoProcessorLauncher.STATES == ("stopped", "installing", "starting", "ready", "failed")
 
 
@@ -243,6 +244,60 @@ def test_a_blocking_start_that_fails_is_failed_too(tmp_path, world, monkeypatch)
     assert launcher.state == "failed" and "does not exist" in launcher.error
 
 
+# ---- a coprocessor that dies after it was ready ------------------------------------------------------------
+
+
+def test_a_ready_process_that_exits_on_its_own_is_failed_and_lost(tmp_path, world):
+    launcher = background(Layout(tmp_path, LINUX).development(), watch_interval=0.005)
+    states = record(launcher)
+    world.up()
+    launcher.start_background()
+    assert until(lambda: launcher.state == "ready" and states[-1:] == ["ready"])
+    assert not launcher.lost
+    (process,) = FakeProcess.started
+    process.exit(-11)
+    assert until(lambda: launcher.state == "failed" and states[-1:] == ["failed"])
+    assert launcher.lost and launcher.status()["lost"] is True
+    assert "stopped unexpectedly (exit code -11) after it had been running" in launcher.error
+    assert states == ["starting", "ready", "failed"]
+    with pytest.raises(CoProcessorNotReady, match="is not running: .*stopped unexpectedly") as caught:
+        launcher.wait_ready(timeout=1.0)
+    assert caught.value.state == "failed"
+
+
+def test_a_lost_coprocessor_can_be_started_again_and_is_no_longer_lost(tmp_path, world):
+    launcher = background(Layout(tmp_path, LINUX).development(), watch_interval=0.005)
+    world.up()
+    launcher.start_background()
+    assert until(lambda: launcher.state == "ready")
+    FakeProcess.started[0].exit(1)
+    assert until(lambda: launcher.state == "failed" and launcher.lost)
+    launcher.stop()
+    assert launcher.status()["state"] == "stopped" and not launcher.lost, "lost goes only with the failed of a loss"
+    launcher.start_background()
+    assert until(lambda: launcher.state == "ready")
+    assert not launcher.lost and len(FakeProcess.started) == 2
+    launcher.stop()
+
+
+def test_a_stop_of_a_ready_process_is_not_a_loss(tmp_path, world):
+    launcher = background(Layout(tmp_path, LINUX).development(), watch_interval=0.005)
+    states = record(launcher)
+    world.up()
+    launcher.start_background()
+    assert until(lambda: launcher.state == "ready" and states[-1:] == ["ready"])
+    launcher.stop()
+    time.sleep(0.05)
+    assert launcher.state == "stopped" and not launcher.lost and "failed" not in states
+
+
+def test_a_start_that_never_became_ready_is_failed_but_not_lost(tmp_path, world):
+    launcher = background(Layout(tmp_path, LINUX).development(), ready_timeout=0.05)
+    launcher.start_background()
+    assert until(lambda: launcher.state == "failed")
+    assert not launcher.lost
+
+
 # ---- the first-start install ------------------------------------------------------------------------------
 
 
@@ -273,9 +328,11 @@ def test_the_install_runs_on_the_worker_in_the_installing_state_then_the_process
     launcher.start_background()
     assert time.monotonic() - started < 1.0, "the caller is not held by the install"
     assert launcher.state == "installing"
-    with pytest.raises(CoProcessorNotReady, match="still being installed.*several minutes") as caught:
-        launcher.wait_ready(timeout=0.05)
+    asked = time.monotonic()
+    with pytest.raises(CoProcessorNotReady, match="is being installed.*several minutes") as caught:
+        launcher.wait_ready(timeout=30.0)
     assert caught.value.state == "installing"
+    assert time.monotonic() - asked < 1.0, "an install is not waited for: the caller is told at once"
     assert until(lambda: len(runs) == 1) and runs[0]["timeout"] == 123.0, "the installer gets the install timeout"
     world.up()
     release.set()

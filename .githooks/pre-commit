@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-# Scan the staged files for confidential or NVIDIA-owned material before each commit.
+# Scan the staged files for confidential or NVIDIA-owned material, and for damaged binary files, before each commit.
 # Opt in once per clone: git config core.hooksPath .githooks
-exec python3 .github/scripts/check-content.py --staged
+python3 .github/scripts/check-content.py --staged || exit 1
+exec python3 .github/scripts/check-binaries.py --staged

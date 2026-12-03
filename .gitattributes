@@ -1,0 +1,22 @@
+# Binary formats: git stores, diffs and merges these as bytes, never as text, whatever a clone's own line-ending
+# settings say (`binary` = `-text -diff -merge`; https://git-scm.com/docs/gitattributes). This guards git's side
+# only; a tool that copies a file as text outside git damages it before git sees it, and
+# .github/scripts/check-binaries.py (`make check`, the pre-commit hook) catches that.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.pdf   binary
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.zip   binary
+*.whl   binary
+*.usdc  binary
+*.usdz  binary
+*.docx  binary
+*.xlsx  binary
+*.pptx  binary

@@ -26,7 +26,9 @@ the first-start install minutes). The launcher is then in one **state**: ``stopp
 install is running), ``starting`` (the process is launched and has not answered yet), ``ready`` (it answered its
 version route) or ``failed`` (the install failed or ran out of time, the process exited, or it never answered);
 listeners are told every change, and :meth:`CoProcessorLauncher.wait_ready` is how a caller that needs the
-coprocessor waits for it, up to a limit. :meth:`CoProcessorLauncher.start` is the blocking form (launch, then watch
+coprocessor waits for it, up to a limit. The worker keeps watching a ``ready`` process: when it exits without a
+stop, the state becomes ``failed`` with :attr:`CoProcessorLauncher.lost` set, so a coprocessor that died is never
+reported as ready. :meth:`CoProcessorLauncher.start` is the blocking form (launch, then watch
 for an early exit), kept for callers without a main loop to protect.
 """
 import inspect
@@ -71,6 +73,8 @@ class CoProcessorLauncher:
     :param ready_timeout: How long a background start waits for the launched process to answer before it fails
         and the process is terminated, in seconds.
     :param poll_interval: The pause between two questions to a process that has not answered yet, in seconds.
+    :param watch_interval: The pause between two looks at a process that is ready, to notice that it exited, in
+        seconds.
     """
 
     # The states, in the order a successful background start passes through them, then the failure
@@ -87,6 +91,7 @@ class CoProcessorLauncher:
         install_timeout: float = 900.0,
         ready_timeout: float = 180.0,
         poll_interval: float = 0.2,
+        watch_interval: float = 1.0,
     ):
         self._folder = Path(application_folder)
         if not isinstance(platform, str) or platform.split("-")[0] not in ("windows", "linux"):
@@ -101,6 +106,7 @@ class CoProcessorLauncher:
         self._install_timeout = float(install_timeout)
         self._ready_timeout = float(ready_timeout)
         self._poll_interval = float(poll_interval)
+        self._watch_interval = float(watch_interval)
 
         self._process: Optional[subprocess.Popen] = None
         self._port: Optional[int] = None
@@ -115,6 +121,7 @@ class CoProcessorLauncher:
         self._version: Optional[str] = None
         self._launched_at: Optional[float] = None
         self._ready_after: Optional[float] = None
+        self._lost = False
         self._listeners: list[Callable[[str, "CoProcessorLauncher"], None]] = []
         self._worker: Optional[threading.Thread] = None
         self._stop_requested = threading.Event()
@@ -149,11 +156,18 @@ class CoProcessorLauncher:
         with self._lock:
             return self._ready_after
 
+    @property
+    def lost(self) -> bool:
+        """Whether the state is ``failed`` because a coprocessor that was ready exited on its own (False for a
+        start that never became ready, and in every other state)."""
+        with self._lock:
+            return self._lost
+
     def status(self) -> dict:
         """The state and what goes with it, as one consistent snapshot (the Management API serves it)."""
         with self._lock:
             return {"state": self._state, "source": self._source, "error": self._error, "version": self._version,
-                    "ready_after_s": self._ready_after}
+                    "ready_after_s": self._ready_after, "lost": self._lost}
 
     def add_state_listener(self, listener: Callable[[str, "CoProcessorLauncher"], None]) -> None:
         """Call ``listener(state, launcher)`` on every state change, **on the thread that made the change** (the
@@ -164,11 +178,13 @@ class CoProcessorLauncher:
         with self._lock:
             self._listeners.append(listener)
 
-    def _set_state(self, state: str, error: Optional[str] = None) -> None:
+    def _set_state(self, state: str, error: Optional[str] = None, lost: bool = False) -> None:
+        """Change the state; ``lost`` is set with it, in the same step, so a snapshot never pairs ``lost`` with
+        another state than the ``failed`` of a loss (every other change clears it)."""
         with self._lock:
-            if state == self._state and error == self._error:
+            if state == self._state and error == self._error and lost == self._lost:
                 return
-            self._state, self._error = state, error
+            self._state, self._error, self._lost = state, error, lost
             listeners = list(self._listeners)
         for listener in listeners:
             try:
@@ -306,17 +322,22 @@ class CoProcessorLauncher:
 
     def wait_ready(self, timeout: float = 60.0) -> str:
         """Block until the coprocessor is ready and return the version it reported; raise
-        :class:`CoProcessorNotReady` when it failed, is stopped, or is still installing or starting after
-        ``timeout`` seconds. For the code that is about to send it a request."""
+        :class:`CoProcessorNotReady` when it failed, is stopped, is being installed, or is still starting after
+        ``timeout`` seconds. For the code that is about to send it a request. An install is not waited for: it
+        takes minutes, so the caller is told at once (the user, 2026-11-30)."""
         deadline = time.monotonic() + float(timeout)
         while True:
             state = self.state
             if state == "ready":
                 return self.reported_version or ""
             if state == "failed":
-                raise CoProcessorNotReady(f"The coprocessor failed to start: {self.error}", state, self.error)
+                what = "is not running" if self.lost else "failed to start"
+                raise CoProcessorNotReady(f"The coprocessor {what}: {self.error}", state, self.error)
             if state == "stopped":
                 raise CoProcessorNotReady("The coprocessor is not started.", state)
+            if state == "installing":
+                raise CoProcessorNotReady("The coprocessor is being installed (the first start downloads its "
+                                          "packages, which takes several minutes); try again when it is ready.", state)
             if not self._worker_alive():
                 # A blocking start() left it 'starting' and nothing is asking: ask here
                 if self.has_exited():
@@ -327,9 +348,7 @@ class CoProcessorLauncher:
                     self._mark_ready(version)
                     continue
             if time.monotonic() >= deadline:
-                what = ("being installed (the first start downloads its packages, which takes several minutes)"
-                        if state == "installing" else "starting")
-                raise CoProcessorNotReady(f"The coprocessor is still {what} after {float(timeout):.0f} s; "
+                raise CoProcessorNotReady(f"The coprocessor is still starting after {float(timeout):.0f} s; "
                                           f"try again when it is ready.", state)
             time.sleep(0.05)
 
@@ -344,6 +363,7 @@ class CoProcessorLauncher:
             self._version = None
             self._ready_after = None
             self._launched_at = None
+            self._lost = False
             return self._stop_requested
 
     def _run(self, port: int, stop: threading.Event) -> None:
@@ -358,6 +378,7 @@ class CoProcessorLauncher:
                 version = self.version(timeout=1.0, quiet=True)
                 if version is not None:
                     self._mark_ready(version)
+                    self._watch(stop)
                     return
                 if time.monotonic() >= deadline:
                     raise TimeoutError(f"The coprocessor did not answer within {self._ready_timeout:.0f} s of its launch.")
@@ -370,6 +391,19 @@ class CoProcessorLauncher:
             self._set_state("failed", str(ex))
             return
         self._terminate_process()  # stopped while it was starting
+
+    def _watch(self, stop: threading.Event) -> None:
+        """Until a stop: notice that the ready process exited on its own, and say so (state ``failed``, ``lost``).
+        Its output went to the log while it ran (the relay threads), which is where its last words are."""
+        while not stop.wait(self._watch_interval):
+            if self.has_exited():
+                if stop.is_set():
+                    return
+                message = (f"The coprocessor stopped unexpectedly (exit code {self.exit_code}) after it had been "
+                           f"running; its last output is in the log.")
+                _logger.error(message)
+                self._set_state("failed", message, lost=True)
+                return
 
     def _mark_ready(self, version: str) -> None:
         with self._lock:

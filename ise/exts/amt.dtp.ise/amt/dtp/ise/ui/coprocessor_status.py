@@ -71,9 +71,9 @@ class CoProcessorStatusUi:
         except Exception as ex:  # noqa: BLE001 (no UI is not an error: the log has the warning)
             _logger.trace(f"No notification for the coprocessor's warning (no UI?): {ex}")
 
-    def show_error(self, title: str, message: str, detail: str = "") -> None:
+    def show_error(self, title: str, message: str, detail: str = "", on_restart=None) -> None:
         """Open a window with the failure: what happened, the coprocessor's own message, and where to read more.
-        It stays until the user closes it."""
+        It stays until the user closes it; with ``on_restart``, a Restart button calls it (and the window closes)."""
         self.clear_progress()
         self.close_error()
         try:
@@ -88,14 +88,23 @@ class CoProcessorStatusUi:
                             ui.Label(detail, word_wrap=True, alignment=ui.Alignment.LEFT_TOP)
                     else:
                         ui.Spacer()
-                    with ui.HStack(height=28):
+                    with ui.HStack(height=28, spacing=8):
                         ui.Spacer()
+                        if on_restart is not None:
+                            ui.Button("Restart", width=100, clicked_fn=lambda: self._restart(on_restart))
                         ui.Button("Close", width=100, clicked_fn=self.close_error)
                     ui.Spacer(height=4)
             self._error_window = window
         except Exception as ex:  # noqa: BLE001 (no UI is not an error: the log has the failure)
             _logger.trace(f"No window for the coprocessor's failure (no UI?): {ex}")
             self._error_window = None
+
+    def _restart(self, on_restart) -> None:
+        self.close_error()
+        try:
+            on_restart()
+        except Exception as ex:  # noqa: BLE001 (a button must not raise into Kit)
+            _logger.error(f"Restarting the coprocessor failed: {ex}")
 
     def close_error(self) -> None:
         window, self._error_window = self._error_window, None
